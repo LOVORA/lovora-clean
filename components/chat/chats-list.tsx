@@ -3,6 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useToast } from "@/components/ui/toast-provider";
+import InlineBanner from "@/components/ui/inline-banner";
 import {
   createSupabaseStorageSigner,
   resolveCharacterImageMap,
@@ -10,6 +12,7 @@ import {
 import { normalizeVisibleHeadline } from "@/lib/custom-character-copy";
 import { supabase } from "@/lib/supabase";
 import { characters } from "@/lib/characters";
+import { logger } from "@/lib/logger";
 
 type ConversationItem = {
   id: string;
@@ -152,7 +155,17 @@ function StatusPill({
 
 function LoadingSkeleton() {
   return (
-    <div className="grid gap-4">
+    <div className="space-y-4">
+      <div className="rounded-[24px] border border-white/10 bg-white/[0.03] p-5">
+        <div className="text-[11px] uppercase tracking-[0.2em] text-white/40">
+          Loading
+        </div>
+        <p className="mt-3 text-sm leading-7 text-white/60">
+          Pulling in your saved conversations and recent message previews.
+        </p>
+      </div>
+
+      <div className="grid gap-4">
       {Array.from({ length: 4 }).map((_, index) => (
         <div
           key={index}
@@ -172,6 +185,7 @@ function LoadingSkeleton() {
           </div>
         </div>
       ))}
+      </div>
     </div>
   );
 }
@@ -183,20 +197,20 @@ function EmptyState({ hasChats }: { hasChats: boolean }) {
         {hasChats ? "No Matches" : "No Chats Yet"}
       </div>
       <h3 className="mt-4 text-2xl font-semibold text-white">
-        {hasChats ? "Nothing matched your filters." : "Your saved conversations will appear here."}
+        {hasChats ? "Switch the view and keep moving." : "Your next good chat starts from one strong card."}
       </h3>
       <p className="mx-auto mt-3 max-w-2xl text-sm leading-7 text-white/60">
         {hasChats
-          ? "Try another search term or switch the type filter."
-          : "Start a conversation with a built-in or custom character, then come back here to continue it later."}
+          ? "Try another search term or change the type filter. The goal here is to get back into a live thread fast."
+          : "Open a professional or community character, send one direct line, and this page becomes your return point."}
       </p>
       {!hasChats ? (
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link
-            href="/characters"
+            href="/"
             className="rounded-full bg-white px-5 py-3 text-sm font-medium text-black"
           >
-            Ready characters
+            Open a character
           </Link>
           <Link
             href="/create-character"
@@ -211,13 +225,17 @@ function EmptyState({ hasChats }: { hasChats: boolean }) {
 }
 
 export default function ChatsList() {
+  const { pushToast } = useToast();
   const [userId, setUserId] = useState<string | null>(null);
   const [chats, setChats] = useState<ConversationItem[]>([]);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [memoryMap, setMemoryMap] = useState<MemoryStateMap>({});
   const [customCharacters, setCustomCharacters] = useState<SavedCustomCharacter[]>([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<{
+    tone: "error" | "success" | "info";
+    text: string;
+  } | null>(null);
   const [deletingSlug, setDeletingSlug] = useState<string | null>(null);
   const [resettingSlug, setResettingSlug] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -360,7 +378,7 @@ export default function ChatsList() {
       setRefreshing(true);
     }
 
-    setMessage("");
+    setMessage(null);
 
     const {
       data: { user },
@@ -372,7 +390,7 @@ export default function ChatsList() {
       setChats([]);
       setPreviews({});
       setMemoryMap({});
-      setMessage("You need to sign in to view your chats.");
+      setMessage({ tone: "error", text: "You need to sign in to view your chats." });
       setLoading(false);
       setRefreshing(false);
       return;
@@ -391,7 +409,7 @@ export default function ChatsList() {
       setChats([]);
       setPreviews({});
       setMemoryMap({});
-      setMessage("Could not load your chats.");
+      setMessage({ tone: "error", text: "Could not load your chats." });
       setLoading(false);
       setRefreshing(false);
       return;
@@ -419,7 +437,10 @@ export default function ChatsList() {
     if (messageError) {
       setPreviews({});
       await loadMemoryState(user.id, conversationIds);
-      setMessage("Chats loaded, but message snippets could not be loaded.");
+      setMessage({
+        tone: "info",
+        text: "Your chats loaded, but a few message previews could not be refreshed.",
+      });
       setLoading(false);
       setRefreshing(false);
       return;
@@ -547,7 +568,7 @@ export default function ChatsList() {
     if (!confirmed) return;
 
     setDeletingSlug(characterSlug);
-    setMessage("");
+    setMessage(null);
 
     try {
       const affectedChatIds = chats
@@ -561,7 +582,7 @@ export default function ChatsList() {
         .eq("character_slug", characterSlug);
 
       if (error) {
-        setMessage("Could not delete this chat.");
+        setMessage({ tone: "error", text: "Could not delete this chat." });
         return;
       }
 
@@ -583,10 +604,20 @@ export default function ChatsList() {
         return next;
       });
 
-      setMessage("Chat removed.");
+      setMessage({ tone: "success", text: "Chat removed." });
     } catch (error) {
-      console.error(error);
-      setMessage("Something went wrong while deleting this chat.");
+      logger.error("CHATS_LIST_DELETE_FAILED", {
+        characterSlug,
+        error,
+      });
+      setMessage({
+        tone: "error",
+        text: "Something went wrong while deleting this chat.",
+      });
+      pushToast({
+        tone: "error",
+        message: "Could not delete this chat right now.",
+      });
     } finally {
       setDeletingSlug(null);
     }
@@ -602,7 +633,8 @@ export default function ChatsList() {
     if (!confirmed) return;
 
     setResettingSlug(chat.characterSlug);
-    setMessage("");
+    setMessage(null);
+    let firstConversationId: string | null = null;
 
     try {
       const matchingConversations = chats.filter(
@@ -612,11 +644,14 @@ export default function ChatsList() {
       const conversationIds = matchingConversations.map((item) => item.id);
 
       if (conversationIds.length === 0) {
-        setMessage("Could not find the conversation to reset.");
+        setMessage({
+          tone: "error",
+          text: "Could not find the conversation to reset.",
+        });
         return;
       }
 
-      const firstConversationId = conversationIds[0];
+      firstConversationId = conversationIds[0];
       const response = await fetch(
         chat.isCustom ? "/api/custom-chat/reset" : "/api/chat/reset",
         {
@@ -641,9 +676,14 @@ export default function ChatsList() {
         | null;
 
       if (!response.ok || !payload?.ok) {
-        setMessage(payload?.error || "Could not reset this chat.");
+        setMessage({
+          tone: "error",
+          text: payload?.error || "Could not reset this chat.",
+        });
         return;
       }
+
+      const resetConversationId = firstConversationId;
 
       const greeting =
         Array.isArray(payload.messages) &&
@@ -656,16 +696,16 @@ export default function ChatsList() {
             : getBuiltInGreeting(chat.realSlug);
 
       const nowIso = new Date().toISOString();
-      setMessage("Reset completed. This chat is fresh again.");
+      setMessage({ tone: "success", text: "Reset completed. This chat is fresh again." });
 
       setPreviews((prev) => ({
         ...prev,
-        [firstConversationId]: greeting,
+        [resetConversationId]: greeting,
       }));
 
       setMemoryMap((prev) => ({
         ...prev,
-        [firstConversationId]: {
+        [resetConversationId]: {
           isFresh: true,
           hasMemory: false,
           messageCount: 1,
@@ -674,7 +714,7 @@ export default function ChatsList() {
 
       setChats((prev) =>
         prev.map((item) =>
-          item.id === firstConversationId
+          item.id === resetConversationId
             ? {
                 ...item,
                 title: `Chat with ${chat.characterName}`,
@@ -684,8 +724,19 @@ export default function ChatsList() {
         ),
       );
     } catch (error) {
-      console.error(error);
-      setMessage("Something went wrong while resetting this chat.");
+      logger.error("CHATS_LIST_RESET_FAILED", {
+        characterSlug: chat.characterSlug,
+        conversationId: firstConversationId,
+        error,
+      });
+      setMessage({
+        tone: "error",
+        text: "Something went wrong while resetting this chat.",
+      });
+      pushToast({
+        tone: "error",
+        message: "Could not reset this chat right now.",
+      });
     } finally {
       setResettingSlug(null);
     }
@@ -786,9 +837,9 @@ export default function ChatsList() {
       </section>
 
       {message ? (
-        <div className="mt-6 rounded-[20px] border border-pink-400/15 bg-pink-500/10 px-4 py-3 text-sm text-pink-100">
-          {message}
-        </div>
+        <InlineBanner tone={message.tone} className="mt-6">
+          {message.text}
+        </InlineBanner>
       ) : null}
 
       <div className="mt-6">

@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
-
 import { buildMonetizationSnapshot } from "@/lib/monetization";
+import { trackServerEvent } from "@/lib/analytics";
 import {
   buildMessageLimitPayload,
   countMonthlyUserMessages,
@@ -8,10 +7,17 @@ import {
 } from "@/lib/monetization-usage";
 import { getCustomCharacterVisibility } from "@/lib/character-admin";
 import { createClient } from "@/lib/supabase/server";
+import { resolvePlanId } from "@/lib/monetization";
+import { apiError, apiOk } from "@/lib/api-response";
+import { logger } from "@/lib/logger";
 
 function clean(value?: string | null) {
   const trimmed = value?.trim();
   return trimmed ? trimmed : "";
+}
+
+function logLimitCheckFailure(error: unknown) {
+  logger.warn("CUSTOM_CHAT_MESSAGE_LIMIT_CHECK_FAILED", { error });
 }
 
 async function requireOwnedConversation(
@@ -43,10 +49,11 @@ export async function GET(request: Request) {
     const conversationId = clean(url.searchParams.get("conversationId"));
 
     if (!conversationId) {
-      return NextResponse.json(
-        { ok: false, error: "conversationId is required." },
-        { status: 400 },
-      );
+      return apiError({
+        status: 400,
+        error: "conversationId is required.",
+        errorCode: "CONVERSATION_ID_REQUIRED",
+      });
     }
 
     const supabase = await createClient();
@@ -56,10 +63,11 @@ export async function GET(request: Request) {
     } = await supabase.auth.getUser();
 
     if (userError || !user) {
-      return NextResponse.json(
-        { ok: false, error: "Authentication required." },
-        { status: 401 },
-      );
+      return apiError({
+        status: 401,
+        error: "Authentication required.",
+        errorCode: "AUTH_REQUIRED",
+      });
     }
 
     await requireOwnedConversation(conversationId, user.id, supabase);
@@ -72,25 +80,24 @@ export async function GET(request: Request) {
       .order("created_at", { ascending: true });
 
     if (error) {
-      return NextResponse.json(
-        { ok: false, error: error.message },
-        { status: 500 },
-      );
+      return apiError({
+        status: 500,
+        error: error.message,
+        errorCode: "CUSTOM_MESSAGES_FETCH_FAILED",
+      });
     }
 
-    return NextResponse.json({
+    return apiOk({
       ok: true,
       messages: data ?? [],
     });
   } catch (error) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          error instanceof Error ? error.message : "Could not load messages.",
-      },
-      { status: 500 },
-    );
+    logger.error("CUSTOM_CHAT_MESSAGES_GET_FAILED", { error });
+    return apiError({
+      status: 500,
+      error: error instanceof Error ? error.message : "Could not load messages.",
+      errorCode: "CUSTOM_MESSAGES_GET_FAILED",
+    });
   }
 }
 
@@ -104,10 +111,11 @@ export async function POST(request: Request) {
     const content = typeof raw?.content === "string" ? clean(raw.content) : "";
 
     if (!conversationId || !role || !content) {
-      return NextResponse.json(
-        { ok: false, error: "conversationId, role, and content are required." },
-        { status: 400 },
-      );
+      return apiError({
+        status: 400,
+        error: "conversationId, role, and content are required.",
+        errorCode: "CUSTOM_MESSAGE_FIELDS_REQUIRED",
+      });
     }
 
     const supabase = await createClient();
@@ -117,13 +125,15 @@ export async function POST(request: Request) {
     } = await supabase.auth.getUser();
 
     if (userError || !user) {
-      return NextResponse.json(
-        { ok: false, error: "Authentication required." },
-        { status: 401 },
-      );
+      return apiError({
+        status: 401,
+        error: "Authentication required.",
+        errorCode: "AUTH_REQUIRED",
+      });
     }
 
     const conversation = await requireOwnedConversation(conversationId, user.id, supabase);
+    const planId = resolvePlanId(user);
 
     if (typeof conversation.custom_character_id === "string" && conversation.custom_character_id) {
       const { data: characterRow, error: characterError } = await supabase
@@ -133,40 +143,65 @@ export async function POST(request: Request) {
         .maybeSingle();
 
       if (characterError) {
-        return NextResponse.json(
-          { ok: false, error: characterError.message },
-          { status: 500 },
-        );
+        return apiError({
+          status: 500,
+          error: characterError.message,
+          errorCode: "CUSTOM_CHARACTER_FETCH_FAILED",
+        });
       }
 
       if (!characterRow || !getCustomCharacterVisibility(characterRow.payload).chatEnabled) {
-        return NextResponse.json(
-          { ok: false, error: "Character not available for chat." },
-          { status: 404 },
-        );
+        return apiError({
+          status: 404,
+          error: "Character not available for chat.",
+          errorCode: "CUSTOM_CHARACTER_CHAT_UNAVAILABLE",
+        });
+      }
+
+      const visibility = getCustomCharacterVisibility(characterRow.payload);
+      const payloadVisibility =
+        typeof characterRow.payload?.visibility === "string"
+          ? clean(characterRow.payload.visibility)
+          : "";
+      if (
+        planId === "free" &&
+        (payloadVisibility !== "public" ||
+          (!visibility.showInCommunityList && !visibility.showInProfessionalList))
+      ) {
+        return apiError({
+          status: 403,
+          error: "PLAN_UPGRADE_REQUIRED",
+          errorCode: "PLAN_UPGRADE_REQUIRED",
+          message:
+            "Free plan access is limited to professional and public community characters.",
+        });
       }
     }
 
     if (role === "user") {
-      const messagesThisMonth = await countMonthlyUserMessages({
-        client: supabase as never,
-        userId: user.id,
-      });
-      const monetization = buildMonetizationSnapshot({
-        user,
-        usage: {
-          characterCount: 0,
-          conversationCount: 0,
-          publicCharacterCount: 0,
-          rerollsThisMonth: 0,
-          messagesThisMonth,
-        },
-      });
-
-      if (hasReachedMonthlyMessageLimit(monetization)) {
-        return NextResponse.json(buildMessageLimitPayload(monetization), {
-          status: 403,
+      try {
+        const messagesThisMonth = await countMonthlyUserMessages({
+          client: supabase as never,
+          userId: user.id,
         });
+        const monetization = buildMonetizationSnapshot({
+          user,
+          usage: {
+            characterCount: 0,
+            conversationCount: 0,
+            publicCharacterCount: 0,
+            rerollsThisMonth: 0,
+            messagesThisMonth,
+          },
+        });
+
+        if (hasReachedMonthlyMessageLimit(monetization)) {
+          return Response.json(buildMessageLimitPayload(monetization), {
+            status: 403,
+          });
+        }
+      } catch (error) {
+        logLimitCheckFailure(error);
       }
     }
 
@@ -182,10 +217,11 @@ export async function POST(request: Request) {
       .single();
 
     if (error || !data) {
-      return NextResponse.json(
-        { ok: false, error: error?.message || "Could not save message." },
-        { status: 500 },
-      );
+      return apiError({
+        status: 500,
+        error: error?.message || "Could not save message.",
+        errorCode: "CUSTOM_MESSAGE_SAVE_FAILED",
+      });
     }
 
     await supabase
@@ -194,18 +230,29 @@ export async function POST(request: Request) {
       .eq("id", conversationId)
       .eq("user_id", user.id);
 
-    return NextResponse.json({
-      ok: true,
+    if (role === "user") {
+      await trackServerEvent({
+        eventName: "chat_message_sent",
+        userId: user.id,
+        pagePath: `/chat/custom/${conversation.custom_character_id}`,
+        planId,
+        metadata: {
+          conversationId,
+          characterId: conversation.custom_character_id,
+          source: "custom",
+        },
+      });
+    }
+
+    return apiOk({
       message: data,
     });
   } catch (error) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          error instanceof Error ? error.message : "Could not save message.",
-      },
-      { status: 500 },
-    );
+    logger.error("CUSTOM_CHAT_MESSAGES_POST_FAILED", { error });
+    return apiError({
+      status: 500,
+      error: error instanceof Error ? error.message : "Could not save message.",
+      errorCode: "CUSTOM_MESSAGES_POST_FAILED",
+    });
   }
 }

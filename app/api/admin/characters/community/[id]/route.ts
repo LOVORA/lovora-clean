@@ -49,8 +49,12 @@ export async function POST(
       );
     }
 
-    const visibility =
-      raw.visibility === "public" ? "public" : ("private" as "public" | "private");
+    const wantsProfessional = raw.showInProfessionalList === true;
+    const visibility = wantsProfessional
+      ? ("public" as const)
+      : raw.visibility === "public"
+        ? ("public" as const)
+        : ("private" as const);
 
     const payload = mergeCustomCharacterAdminPayload({
       payload: existing.payload,
@@ -64,9 +68,10 @@ export async function POST(
       publicTeaser: clean(
         typeof raw.publicTeaser === "string" ? raw.publicTeaser : "",
       ),
+      adminFeatured: raw.adminFeatured === true,
       surfaceVisibility: {
-        showInProfessionalList: false,
-        showInCommunityList: raw.showInCommunityList !== false,
+        showInProfessionalList: wantsProfessional,
+        showInCommunityList: wantsProfessional ? false : raw.showInCommunityList !== false,
         chatEnabled: raw.chatEnabled !== false,
         showInChatsSidebar: raw.showInChatsSidebar !== false,
         showInPhotoStudio: raw.showInPhotoStudio !== false,

@@ -54,7 +54,7 @@ export function PublishSetupSection({
           </div>
           <p className="mt-3 text-sm leading-6 text-white/55">
             Private characters stay in your library only. Public characters keep
-            the same internal structure but can be shared on a public page.
+            the same internal structure but appear in Community and can be discovered by others.
           </p>
         </div>
 

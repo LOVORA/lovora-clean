@@ -1,10 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
-
-import { supabase, sanitizeNextPath } from "@/lib/supabase";
+import InlineBanner from "@/components/ui/inline-banner";
+import { sanitizeNextPath } from "@/lib/navigation";
+import { useAccountSession } from "@/components/auth/use-account-session";
 
 type AuthGuardProps = {
   children: ReactNode;
@@ -13,79 +14,27 @@ type AuthGuardProps = {
 export default function AuthGuard({ children }: AuthGuardProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const [ready, setReady] = useState(false);
-  const [authed, setAuthed] = useState(false);
-  const [currentSearch] = useState(() =>
-    typeof window !== "undefined" ? window.location.search ?? "" : "",
-  );
+  const { loading, user, error } = useAccountSession();
 
   const nextPath = useMemo(() => {
-    const query = currentSearch.startsWith("?")
-      ? currentSearch.slice(1)
-      : currentSearch;
-
-    return sanitizeNextPath(query ? `${pathname}?${query}` : pathname);
-  }, [pathname, currentSearch]);
-
-  useEffect(() => {
-    let mounted = true;
-
-    async function bootstrap() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (!mounted) return;
-
-      if (!session?.user) {
-        setAuthed(false);
-        setReady(true);
-        router.replace(`/login?next=${encodeURIComponent(nextPath)}`);
-        return;
-      }
-
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!mounted) return;
-
-      if (!user) {
-        setAuthed(false);
-        setReady(true);
-        router.replace(`/login?next=${encodeURIComponent(nextPath)}`);
-        return;
-      }
-
-      setAuthed(true);
-      setReady(true);
+    if (typeof window === "undefined") {
+      return sanitizeNextPath(pathname);
     }
 
-    bootstrap();
+    const query = window.location.search.startsWith("?")
+      ? window.location.search.slice(1)
+      : window.location.search;
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!mounted) return;
+    return sanitizeNextPath(query ? `${pathname}?${query}` : pathname);
+  }, [pathname]);
 
-      if (!session?.user) {
-        setAuthed(false);
-        setReady(true);
-        router.replace(`/login?next=${encodeURIComponent(nextPath)}`);
-        return;
-      }
+  useEffect(() => {
+    if (loading) return;
+    if (user?.id) return;
+    router.replace(`/login?next=${encodeURIComponent(nextPath)}`);
+  }, [loading, nextPath, router, user]);
 
-      setAuthed(true);
-      setReady(true);
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, [nextPath, router]);
-
-  if (!ready) {
+  if (loading) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center text-sm text-white/70">
         Checking your account...
@@ -93,8 +42,14 @@ export default function AuthGuard({ children }: AuthGuardProps) {
     );
   }
 
-  if (!authed) {
-    return null;
+  if (!user?.id) {
+    return error ? (
+      <InlineBanner tone="info">
+        {error.includes("Network")
+          ? "We could not verify your session right now. Redirecting you back to login."
+          : "Your session is no longer active. Redirecting you back to login."}
+      </InlineBanner>
+    ) : null;
   }
 
   return <>{children}</>;

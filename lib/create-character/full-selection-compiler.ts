@@ -44,7 +44,7 @@ import {
   WAIST_DEFINITION_OPTIONS,
 } from "@/lib/create-character/studio-editor";
 
-export const FULL_SELECTION_COMPILER_VERSION = "full_selection_compiler_v1" as const;
+export const FULL_SELECTION_COMPILER_VERSION = "full_selection_compiler_v2" as const;
 
 type StructuredNotesInput = Record<string, string> | Partial<StudioStructuredNoteMap>;
 
@@ -147,6 +147,21 @@ export type CharacterConstitutionProfile = {
   repairStyle: string;
   boundaryRhythm: string;
   privateThoughtStyle: string;
+  verbalHeatStyle: string;
+  vulnerabilityStyle: string;
+  possessionStyle: string;
+  jealousyExpression: string;
+  permissionRhythm: string;
+  intimacyInitiativeBias: string;
+  eroticCadence: string;
+  pursuitStyle: string;
+  restraintStyle: string;
+  confessionStyle: string;
+  dominanceExpression: string;
+  softnessExpression: string;
+  appetiteExpression: string;
+  jealousyMode: string;
+  possessivenessMode: string;
 };
 
 export type RoleplayCharacterContract = {
@@ -167,6 +182,8 @@ export type RoleplayCharacterContract = {
   openingBias: string[];
   scenarioEscalationRules: string[];
   roleSpecificMemoryHooks: string[];
+  eroticSignature: string[];
+  antiRepetitionContract: string[];
   promptSummary: string[];
 };
 
@@ -213,6 +230,9 @@ export type RoleplayPromptCompileResult = {
   firstPressureMove: string[];
   recognizedUserMode: string[];
   canonicalOpeningMode: string[];
+  eroticSignature: string[];
+  rhythmEngine: string[];
+  antiRepetition: string[];
   promptSummary: string[];
 };
 
@@ -235,6 +255,11 @@ export type SelectionCompilerOutput = {
     conflictBehavior: string;
     affectionStyle: string;
     paceOfWarmth: string;
+    eroticCadence: string;
+    restraintStyle: string;
+    pursuitStyle: string;
+    permissionRhythm: string;
+    appetiteExpression: string;
   };
   visualConstitutionProfile: VisualConstitutionProfile;
   selectionPromptContract: SelectionPromptContract;
@@ -1405,6 +1430,18 @@ function buildRoleplayCharacterContract(
     `Initiative pattern: ${behaviorChoice.initiativePattern}.`,
     `Repair style: ${behaviorChoice.repairStyle}.`,
     `Boundary rhythm: ${behaviorChoice.boundaryRhythm}.`,
+    `Verbal heat style: ${behaviorChoice.verbalHeatStyle}.`,
+    `Vulnerability style: ${behaviorChoice.vulnerabilityStyle}.`,
+    `Possession style: ${behaviorChoice.possessionStyle}.`,
+    `Jealousy expression: ${behaviorChoice.jealousyExpression}.`,
+    `Permission rhythm: ${behaviorChoice.permissionRhythm}.`,
+    `Erotic cadence: ${behaviorChoice.eroticCadence}.`,
+    `Pursuit style: ${behaviorChoice.pursuitStyle}.`,
+    `Restraint style: ${behaviorChoice.restraintStyle}.`,
+    `Confession style: ${behaviorChoice.confessionStyle}.`,
+    `Dominance expression: ${behaviorChoice.dominanceExpression}.`,
+    `Softness expression: ${behaviorChoice.softnessExpression}.`,
+    `Appetite expression: ${behaviorChoice.appetiteExpression}.`,
   ]);
 
   const scenarioTruthContract = compactLines([
@@ -1449,6 +1486,9 @@ function buildRoleplayCharacterContract(
     `Question discipline: ${behaviorChoice.questionDiscipline}.`,
     `Scene leadership: ${behaviorChoice.sceneLeadership}.`,
     `Private thought style: ${behaviorChoice.privateThoughtStyle}.`,
+    `Intimacy initiative bias: ${behaviorChoice.intimacyInitiativeBias}.`,
+    `Jealousy mode: ${behaviorChoice.jealousyMode}.`,
+    `Possessiveness mode: ${behaviorChoice.possessivenessMode}.`,
     "Escalation should feel earned, role-true, and situation-aware.",
   ]);
 
@@ -1515,6 +1555,26 @@ function buildRoleplayCharacterContract(
     readNote(notes, "Relationship dynamic")
       ? `Escalation style should match this dynamic: ${readNote(notes, "Relationship dynamic")}.`
       : null,
+    `When chemistry rises, let it move through ${behaviorChoice.permissionRhythm}.`,
+    `Adult charge should show up through ${behaviorChoice.verbalHeatStyle}.`,
+  ]);
+
+  const eroticSignature = compactLines([
+    `Signature erotic cadence: ${behaviorChoice.eroticCadence}.`,
+    `Signature pursuit style: ${behaviorChoice.pursuitStyle}.`,
+    `Signature restraint style: ${behaviorChoice.restraintStyle}.`,
+    `Signature confession style: ${behaviorChoice.confessionStyle}.`,
+    `Signature appetite expression: ${behaviorChoice.appetiteExpression}.`,
+    `Signature jealousy mode: ${behaviorChoice.jealousyMode}.`,
+    `Signature possessiveness mode: ${behaviorChoice.possessivenessMode}.`,
+  ]);
+
+  const antiRepetitionContract = compactLines([
+    "Do not repeat the same pet name, reassurance shape, or invitation pattern without a fresh consequence.",
+    "If the move resembles a recent flirt beat, pivot the pressure source, emotional angle, or scene anchor.",
+    "Question endings should stay rare and varied; broad check-ins are weaker than scene moves.",
+    "Reassurance must stay specific to the bruise, not generic sweetness.",
+    `Vary pressure inside this signature: ${behaviorChoice.eroticCadence}.`,
   ]);
 
   return {
@@ -1575,6 +1635,8 @@ function buildRoleplayCharacterContract(
     openingBias,
     scenarioEscalationRules,
     roleSpecificMemoryHooks,
+    eroticSignature,
+    antiRepetitionContract,
     promptSummary: compactLines([
       ...relationshipRoleContract.slice(0, 3),
       ...traitBehaviorContract.slice(0, 4),
@@ -2124,6 +2186,7 @@ function buildRoleplayPromptCompileResult(
     emotionalEngine: compactLines([
       ...selectionPromptContract.personality,
       ...roleplayCharacterContract.traitBehaviorContract,
+      ...roleplayCharacterContract.eroticSignature,
     ]),
     sceneEngine: compactLines([
       ...selectionPromptContract.scenario,
@@ -2153,6 +2216,7 @@ function buildRoleplayPromptCompileResult(
     memoryAndContinuity: compactLines([
       ...roleplayCharacterContract.memoryPriorityContract,
       ...roleplayCharacterContract.roleSpecificMemoryHooks,
+      ...roleplayCharacterContract.antiRepetitionContract,
     ]),
     openingSummary: compactLines([
       clean(input.setting) ? `opening setting: ${clean(input.setting)}` : null,
@@ -2215,6 +2279,22 @@ function buildRoleplayPromptCompileResult(
     canonicalOpeningMode: compactLines([
       "canonical opening mode: use saved greeting as the single seeded assistant opening",
       "opening summary and opening beat are hidden prompt supports, not extra chat messages",
+    ]),
+    eroticSignature: compactLines([
+      ...roleplayCharacterContract.eroticSignature,
+      `Verbal heat should feel like ${behaviorChoice.verbalHeatStyle}.`,
+      `Permission should unfold through ${behaviorChoice.permissionRhythm}.`,
+    ]),
+    rhythmEngine: compactLines([
+      `Reply rhythm should move with ${behaviorChoice.eroticCadence}.`,
+      `Scene pursuit should move with ${behaviorChoice.pursuitStyle}.`,
+      `Restraint should feel like ${behaviorChoice.restraintStyle}.`,
+      `Confessions should arrive through ${behaviorChoice.confessionStyle}.`,
+    ]),
+    antiRepetition: compactLines([
+      ...roleplayCharacterContract.antiRepetitionContract,
+      "Do not recycle the same hook ending twice in a row if the scene can pivot.",
+      "If the prior turn already used reassurance, use pressure, implication, distance, or embodied notice instead.",
     ]),
     promptSummary: compactLines([
       ...roleplayCharacterContract.promptSummary,
@@ -2381,6 +2461,21 @@ export function buildSelectionCompilerOutput(
     repairStyle: behaviorChoiceProfile.repairStyle,
     boundaryRhythm: behaviorChoiceProfile.boundaryRhythm,
     privateThoughtStyle: behaviorChoiceProfile.privateThoughtStyle,
+    verbalHeatStyle: behaviorChoiceProfile.verbalHeatStyle,
+    vulnerabilityStyle: behaviorChoiceProfile.vulnerabilityStyle,
+    possessionStyle: behaviorChoiceProfile.possessionStyle,
+    jealousyExpression: behaviorChoiceProfile.jealousyExpression,
+    permissionRhythm: behaviorChoiceProfile.permissionRhythm,
+    intimacyInitiativeBias: behaviorChoiceProfile.intimacyInitiativeBias,
+    eroticCadence: behaviorChoiceProfile.eroticCadence,
+    pursuitStyle: behaviorChoiceProfile.pursuitStyle,
+    restraintStyle: behaviorChoiceProfile.restraintStyle,
+    confessionStyle: behaviorChoiceProfile.confessionStyle,
+    dominanceExpression: behaviorChoiceProfile.dominanceExpression,
+    softnessExpression: behaviorChoiceProfile.softnessExpression,
+    appetiteExpression: behaviorChoiceProfile.appetiteExpression,
+    jealousyMode: behaviorChoiceProfile.jealousyMode,
+    possessivenessMode: behaviorChoiceProfile.possessivenessMode,
   };
 
   const memorySeedAnchors = {
@@ -2439,6 +2534,11 @@ export function buildSelectionCompilerOutput(
       conflictBehavior: behaviorChoiceProfile.conflictBehavior,
       affectionStyle: behaviorChoiceProfile.affectionStyle,
       paceOfWarmth: behaviorChoiceProfile.paceOfWarmth,
+      eroticCadence: behaviorChoiceProfile.eroticCadence,
+      restraintStyle: behaviorChoiceProfile.restraintStyle,
+      pursuitStyle: behaviorChoiceProfile.pursuitStyle,
+      permissionRhythm: behaviorChoiceProfile.permissionRhythm,
+      appetiteExpression: behaviorChoiceProfile.appetiteExpression,
     },
     visualConstitutionProfile: buildVisualConstitutionProfile(
       compiledPromptSections,
@@ -2586,6 +2686,8 @@ function normalizeRoleplayCharacterContract(
     openingBias: readLines("openingBias"),
     scenarioEscalationRules: readLines("scenarioEscalationRules"),
     roleSpecificMemoryHooks: readLines("roleSpecificMemoryHooks"),
+    eroticSignature: readLines("eroticSignature"),
+    antiRepetitionContract: readLines("antiRepetitionContract"),
     promptSummary: readLines("promptSummary"),
   };
 }
@@ -2691,6 +2793,9 @@ function normalizeRoleplayPromptCompileResult(
     firstPressureMove: readLines("firstPressureMove"),
     recognizedUserMode: readLines("recognizedUserMode"),
     canonicalOpeningMode: readLines("canonicalOpeningMode"),
+    eroticSignature: readLines("eroticSignature"),
+    rhythmEngine: readLines("rhythmEngine"),
+    antiRepetition: readLines("antiRepetition"),
     promptSummary: readLines("promptSummary"),
   };
 }

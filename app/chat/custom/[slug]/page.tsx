@@ -9,6 +9,7 @@ import CharacterInfoPanel from "@/components/chat/character-info-panel";
 import ChatShellNav from "@/components/chat/chat-shell-nav";
 import ChatSidebarRail from "@/components/chat/chat-sidebar-rail";
 import MessageRichText from "@/components/chat/message-rich-text";
+import InlineBanner from "@/components/ui/inline-banner";
 import {
   type DbCustomCharacter,
   type DbCustomConversation,
@@ -133,6 +134,44 @@ function mapDbMessage(message: DbCustomMessage): ChatMessage {
   };
 }
 
+function normalizeMessageText(value: string) {
+  return value
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[.!?]+$/g, "")
+    .toLocaleLowerCase("en");
+}
+
+function dedupeOpeningMessages(messages: DbCustomMessage[]): DbCustomMessage[] {
+  const next: DbCustomMessage[] = [];
+  let firstAssistantText = "";
+  let firstAssistantCaptured = false;
+
+  for (const message of messages) {
+    if (message.role !== "assistant") {
+      next.push(message);
+      continue;
+    }
+
+    const normalized = normalizeMessageText(message.content);
+
+    if (!firstAssistantCaptured) {
+      firstAssistantCaptured = true;
+      firstAssistantText = normalized;
+      next.push(message);
+      continue;
+    }
+
+    if (firstAssistantText && normalized === firstAssistantText) {
+      continue;
+    }
+
+    next.push(message);
+  }
+
+  return next;
+}
+
 function formatRelativeTime(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Just now";
@@ -204,6 +243,69 @@ function getRetentionHint(state: RetentionState) {
     case "ongoing":
       return "This conversation has history. Referencing what already happened makes it feel alive.";
   }
+}
+
+function ChatLoadingSurface() {
+  return (
+    <div className="mx-auto max-w-5xl rounded-[32px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.03))] p-8">
+      <div className="text-[11px] uppercase tracking-[0.2em] text-white/40">
+        Loading
+      </div>
+      <h1 className="mt-3 text-2xl font-semibold text-white">Opening your private chat</h1>
+      <p className="mt-2 max-w-2xl text-sm leading-7 text-white/60">
+        Restoring the character, the scene, and the conversation thread you left behind.
+      </p>
+      <div className="mt-6 grid gap-4">
+        <div className="h-20 animate-pulse rounded-[26px] bg-white/8" />
+        <div className="h-24 animate-pulse rounded-[26px] bg-white/8" />
+        <div className="ml-auto h-20 w-3/4 animate-pulse rounded-[26px] bg-white/8" />
+      </div>
+    </div>
+  );
+}
+
+function buildFirstThreadStarters(name: string) {
+  return [
+    `You already had that look in your eyes. What were you about to do, ${name}?`,
+    `I stay close and lower my voice. Tell me what this moment means.`,
+    "I let the silence sit for a second. Start with the part you were holding back.",
+  ];
+}
+
+function FreshThreadPanel({
+  name,
+  onPick,
+}: {
+  name: string;
+  onPick: (value: string) => void;
+}) {
+  const starters = buildFirstThreadStarters(name);
+
+  return (
+    <div className="rounded-[26px] border border-fuchsia-400/15 bg-[linear-gradient(180deg,rgba(244,114,182,0.12),rgba(255,255,255,0.03))] p-5">
+      <div className="text-[11px] uppercase tracking-[0.2em] text-fuchsia-100/80">
+        First move
+      </div>
+      <h3 className="mt-3 text-lg font-semibold text-white">
+        {name} already has the opening scene ready.
+      </h3>
+      <p className="mt-2 max-w-2xl text-sm leading-7 text-white/65">
+        Start with one clear line. A simple reaction or direct question usually feels strongest here.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {starters.map((starter) => (
+          <button
+            key={starter}
+            type="button"
+            onClick={() => onPick(starter)}
+            className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-left text-xs text-white/78 transition hover:border-white/20 hover:bg-white/10 hover:text-white"
+          >
+            {starter}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function toRecord(value: unknown): Record<string, unknown> {
@@ -362,7 +464,7 @@ async function fetchConversationMessages(
     throw new Error(payload?.error || "Could not load messages.");
   }
 
-  return Array.isArray(payload.messages) ? payload.messages : [];
+  return Array.isArray(payload.messages) ? dedupeOpeningMessages(payload.messages) : [];
 }
 
 async function createConversationMessage(args: {
@@ -414,6 +516,12 @@ async function createConversationMessage(args: {
           )
         : [],
     });
+  }
+
+  if (response.status === 403 && payload?.error === "PLAN_UPGRADE_REQUIRED") {
+    throw new Error(
+      "Free plan access is limited to professional and public community characters.",
+    );
   }
 
   if (!response.ok || !payload?.ok || !payload.message) {
@@ -638,7 +746,7 @@ export default function CustomCharacterChatPage() {
 
         setCharacter(payload.character);
         setConversation(payload.conversation);
-        setMessages((payload.messages ?? []).map(mapDbMessage));
+        setMessages(dedupeOpeningMessages(payload.messages ?? []).map(mapDbMessage));
         setCurrentAvatarUrl(payload.avatarUrl ?? payload.character.primary_image_url ?? null);
         setLiveTuning(payload.liveTuning ?? getStoredLiveTuning(payload.memoryState));
         setReplyCorrection(
@@ -655,6 +763,8 @@ export default function CustomCharacterChatPage() {
               ? "This character does not exist for the current account."
                 : message === "AUTH_REQUIRED"
                 ? "You need to log in to open this chat."
+                : message === "PLAN_UPGRADE_REQUIRED"
+                ? "Free plan access is limited to professional and public community characters."
                 : message,
         });
       } finally {
@@ -838,6 +948,17 @@ export default function CustomCharacterChatPage() {
         });
       }
 
+      if (
+        response.status === 403 &&
+        data &&
+        typeof data === "object" &&
+        data.error === "PLAN_UPGRADE_REQUIRED"
+      ) {
+        throw new Error(
+          "Free plan access is limited to professional and public community characters.",
+        );
+      }
+
       if (!response.ok || !data?.reply) {
         throw new Error(data?.error || "Could not generate reply.");
       }
@@ -978,9 +1099,7 @@ export default function CustomCharacterChatPage() {
     return (
       <AuthGuard>
         <main className="min-h-screen bg-[#050816] px-6 py-10 text-white">
-          <div className="mx-auto max-w-5xl rounded-[32px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.03))] p-8 text-sm text-white/65">
-            Opening chat...
-          </div>
+          <ChatLoadingSurface />
         </main>
       </AuthGuard>
     );
@@ -1076,16 +1195,13 @@ export default function CustomCharacterChatPage() {
               ) : null}
 
               {banner ? (
-                <div
-                  className={cn(
-                    "rounded-2xl border px-4 py-3 text-sm",
-                    banner.type === "success"
-                      ? "border-emerald-400/20 bg-emerald-400/10 text-emerald-100"
-                      : "border-rose-400/20 bg-rose-400/10 text-rose-100",
-                  )}
-                >
+                <InlineBanner tone={banner.type === "success" ? "success" : "error"}>
                   {banner.message}
-                </div>
+                </InlineBanner>
+              ) : null}
+
+              {messageUsage ? (
+                <InlineBanner tone="info">{messageUsage.messageUsageLabel}</InlineBanner>
               ) : null}
 
               <div className="rounded-[32px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.05),rgba(255,255,255,0.025))] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.22)] md:p-6">
@@ -1095,7 +1211,7 @@ export default function CustomCharacterChatPage() {
                       Conversation
                     </div>
                     <div className="mt-1 text-sm text-white/60">
-                      Stay inside the same thread without losing the scene.
+                      Keep the scene alive and move fast.
                     </div>
                   </div>
                   <button
@@ -1108,6 +1224,13 @@ export default function CustomCharacterChatPage() {
                 </div>
 
                 <div className="max-h-[64vh] space-y-4 overflow-y-auto pr-1">
+                  {sessionState === "fresh" ? (
+                    <FreshThreadPanel
+                      name={character.name}
+                      onPick={(value) => setInput(value)}
+                    />
+                  ) : null}
+
                   {messages.map((message, index) => {
                     const isLatestAssistant =
                       message.role === "assistant" &&
@@ -1243,7 +1366,7 @@ export default function CustomCharacterChatPage() {
                     onKeyDown={handleComposerKeyDown}
                     placeholder={
                       sessionState === "fresh"
-                        ? "Start with something simple. The character already knows the scene."
+                        ? "Start with one direct line..."
                         : "Pick up where this thread left off..."
                     }
                     rows={4}
@@ -1254,7 +1377,7 @@ export default function CustomCharacterChatPage() {
                     <div className="text-xs text-white/40">
                       {messageUsage?.messageUsageLabel ??
                         (sessionState === "fresh"
-                          ? "A direct first line usually works best."
+                          ? "One clear line is enough to lock the mood in."
                           : getRetentionHint(retentionState))}
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-2">

@@ -3,6 +3,8 @@
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { countMonthlyUserMessages } from "@/lib/monetization-usage";
+import { resolvePlanId } from "@/lib/monetization";
+import { getPlanTokenAllowance } from "@/lib/token-balance";
 import type { Database, Json } from "@/types/supabase";
 
 export type CharacterScenario = {
@@ -115,6 +117,29 @@ function cleanOptional(value?: string | null): string | undefined {
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withFallback<T>(
+  operation: PromiseLike<T>,
+  fallback: T,
+  timeoutMs = 6000,
+): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+  const timeoutPromise = new Promise<T>((resolve) => {
+    timeoutId = setTimeout(() => resolve(fallback), timeoutMs);
+  });
+
+  try {
+    return await Promise.race([
+      Promise.resolve(operation).catch(() => fallback),
+      timeoutPromise,
+    ]);
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
 }
 
 function slugify(value?: string | null): string {
@@ -304,77 +329,140 @@ export async function getProfileSummary() {
   const user = await requireUser();
   const profile = await ensureProfile(user);
 
-  const { data: characterRows, error: characterRowsError } = await supabase
-    .from("custom_characters")
-    .select("id, payload")
-    .eq("user_id", user.id);
+  const [characterRowsResult, characterCountResult, conversationCountResult] =
+    await Promise.all([
+      withFallback(
+        supabase
+          .from("custom_characters")
+          .select("id, payload")
+          .eq("user_id", user.id)
+          .then(({ data, error }) => {
+            if (error) throw new Error(error.message);
+            return data ?? [];
+          }),
+        [] as Array<{ id: string; payload: Json | null }>,
+      ),
+      withFallback(
+        supabase
+          .from("custom_characters")
+          .select("*", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .then(({ count, error }) => {
+            if (error) throw new Error(error.message);
+            return count ?? 0;
+          }),
+        0,
+      ),
+      withFallback(
+        supabase
+          .from("custom_conversations")
+          .select("*", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .then(({ count, error }) => {
+            if (error) throw new Error(error.message);
+            return count ?? 0;
+          }),
+        0,
+      ),
+    ]);
 
-  if (characterRowsError) {
-    throw new Error(characterRowsError.message);
-  }
-
-  const { count: characterCount, error: characterCountError } = await supabase
-    .from("custom_characters")
-    .select("*", { count: "exact", head: true })
-    .eq("user_id", user.id);
-
-  if (characterCountError) {
-    throw new Error(characterCountError.message);
-  }
-
-  const { count: conversationCount, error: conversationCountError } = await supabase
-    .from("custom_conversations")
-    .select("*", { count: "exact", head: true })
-    .eq("user_id", user.id);
-
-  if (conversationCountError) {
-    throw new Error(conversationCountError.message);
-  }
-
-  const characterIds = (characterRows ?? [])
+  const characterIds = characterRowsResult
     .map((row) => (typeof row.id === "string" ? row.id : ""))
     .filter(Boolean);
 
-  const publicCharacterCount = (characterRows ?? []).filter((row) => {
+  const publicCharacterCount = characterRowsResult.filter((row) => {
     if (!isPlainObject(row.payload)) return false;
     return row.payload.visibility === "public";
   }).length;
 
   let rerollsThisMonth = 0;
-  let messagesThisMonth = 0;
+  const messagesThisMonth = await withFallback(
+    countMonthlyUserMessages({
+      client: supabase as never,
+      userId: user.id,
+    }),
+    0,
+  );
+
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+
+  const tokenBalanceRow = await withFallback(
+    supabase
+      .from("user_token_balances")
+      .select("balance")
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (error) throw new Error(error.message);
+        return data;
+      }),
+    null as { balance?: number } | null,
+  );
+
+  const tokenLedgerRows = await withFallback(
+    supabase
+      .from("token_ledger")
+      .select("delta, reason, created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(10)
+      .then(({ data, error }) => {
+        if (error) throw new Error(error.message);
+        return data ?? [];
+      }),
+    [] as Array<{ delta: number; reason: string; created_at: string }>,
+  );
+
+  const tokenSpentThisMonth = await withFallback(
+    supabase
+      .from("token_ledger")
+      .select("delta")
+      .eq("user_id", user.id)
+      .lt("delta", 0)
+      .gte("created_at", monthStart.toISOString())
+      .then(({ data, error }) => {
+        if (error) throw new Error(error.message);
+        return data ?? [];
+      })
+      .then((rows) =>
+        rows.reduce((total, row) => total + Math.abs(row.delta ?? 0), 0),
+      ),
+    0,
+  );
 
   if (characterIds.length > 0) {
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    monthStart.setUTCHours(0, 0, 0, 0);
-
-    const { count: rerollCount, error: rerollCountError } = await supabase
-      .from("character_image_jobs")
-      .select("*", { count: "exact", head: true })
-      .in("character_id", characterIds)
-      .eq("kind", "variation")
-      .gte("created_at", monthStart.toISOString());
-
-    if (rerollCountError) {
-      throw new Error(rerollCountError.message);
-    }
-
-    rerollsThisMonth = rerollCount ?? 0;
+    rerollsThisMonth = await withFallback(
+      supabase
+        .from("character_image_jobs")
+        .select("*", { count: "exact", head: true })
+        .in("character_id", characterIds)
+        .eq("kind", "variation")
+        .gte("created_at", monthStart.toISOString())
+        .then(({ count, error }) => {
+          if (error) throw new Error(error.message);
+          return count ?? 0;
+        }),
+      0,
+    );
   }
-
-  messagesThisMonth = await countMonthlyUserMessages({
-    client: supabase as never,
-    userId: user.id,
-  });
 
   return {
     user,
     profile,
-    characterCount: characterCount ?? 0,
-    conversationCount: conversationCount ?? 0,
+    characterCount: characterCountResult,
+    conversationCount: conversationCountResult,
     publicCharacterCount,
     rerollsThisMonth,
     messagesThisMonth,
+    tokenBalance: typeof tokenBalanceRow?.balance === "number" ? tokenBalanceRow.balance : 0,
+    tokenAllowance: getPlanTokenAllowance(resolvePlanId(user)),
+    tokenLedgerRows,
+    tokenSpentThisMonth,
+    nextTokenResetAt: new Date(
+      Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1),
+    ).toISOString(),
   };
 }
 
@@ -641,13 +729,12 @@ export async function removeSavedCharacterFromAccount(input: {
   characterId: string;
   slug: string;
 }): Promise<void> {
-  await requireUser();
-
   const response = await fetch("/api/account/characters/delete", {
     method: "POST",
     headers: {
       "content-type": "application/json",
     },
+    credentials: "include",
     body: JSON.stringify(input),
   });
 

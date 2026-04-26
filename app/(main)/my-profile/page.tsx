@@ -1,26 +1,52 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import type { User } from "@supabase/supabase-js";
 import { useRouter } from "next/navigation";
 import AuthGuard from "@/components/auth/auth-guard";
-import UpgradeSurface from "@/components/monetization/upgrade-surface";
-import UsageVisibilityCard from "@/components/monetization/usage-visibility-card";
-import {
-  getProfileSummary,
-  updateDisplayName,
-  updatePassword,
-} from "@/lib/account";
+import InlineBanner from "@/components/ui/inline-banner";
+import { fetchJson } from "@/lib/api-client";
 import { buildMonetizationSnapshot } from "@/lib/monetization";
+import { getTokenReasonLabel } from "@/lib/token-balance";
 import { getCurrentPlanNarrative } from "@/lib/monetization-copy";
 import { clearLegacyLovoraLocalData, supabase } from "@/lib/supabase";
 
-type Summary = Awaited<ReturnType<typeof getProfileSummary>>;
+type Summary = {
+  user: Pick<User, "id" | "email" | "user_metadata" | "app_metadata" | "aud" | "created_at">;
+  profile: {
+    id: string;
+    email: string | null;
+    display_name: string | null;
+    avatar_url: string | null;
+    created_at: string;
+    updated_at: string;
+  };
+  characterCount: number;
+  conversationCount: number;
+  publicCharacterCount: number;
+  rerollsThisMonth: number;
+  messagesThisMonth: number;
+  tokenBalance: number;
+  tokenAllowance: number;
+  tokenLedgerRows: Array<{ delta: number; reason: string; created_at: string }>;
+  tokenSpentThisMonth: number;
+  nextTokenResetAt: string;
+};
 
-function StatCard({ label, value }: { label: string; value: string | number }) {
+function StatCard({
+  label,
+  value,
+  helper,
+}: {
+  label: string;
+  value: string | number;
+  helper?: string;
+}) {
   return (
-    <div className="rounded-[28px] border border-white/10 bg-white/[0.04] p-5">
+    <div className="rounded-[26px] border border-white/10 bg-white/[0.04] p-5">
       <div className="text-[11px] uppercase tracking-[0.24em] text-white/40">{label}</div>
       <div className="mt-3 text-2xl font-semibold text-white">{value}</div>
+      {helper ? <div className="mt-2 text-sm text-white/55">{helper}</div> : null}
     </div>
   );
 }
@@ -34,6 +60,8 @@ export default function MyProfilePage() {
   const [loading, setLoading] = useState(true);
   const [savingName, setSavingName] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [redeemCode, setRedeemCode] = useState("");
+  const [redeeming, setRedeeming] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +71,12 @@ export default function MyProfilePage() {
     setError(null);
 
     try {
-      const nextSummary = await getProfileSummary();
+      const payload = await fetchJson<{ profileSummary: Summary }>("/api/account/profile", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+      const nextSummary = payload.profileSummary;
       setSummary(nextSummary);
       setDisplayName(nextSummary.profile.display_name ?? "");
     } catch (err) {
@@ -66,7 +99,12 @@ export default function MyProfilePage() {
     setError(null);
 
     try {
-      await updateDisplayName(displayName);
+      await fetchJson("/api/account/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ displayName }),
+      });
       setBanner("Display name updated.");
       await load();
     } catch (err) {
@@ -89,7 +127,12 @@ export default function MyProfilePage() {
         throw new Error("Password must be at least 8 characters.");
       }
 
-      await updatePassword(password);
+      await fetchJson("/api/account/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ password }),
+      });
       setPassword("");
       setBanner("Password updated successfully.");
     } catch (err) {
@@ -116,39 +159,74 @@ export default function MyProfilePage() {
     }
   }
 
+  async function handleRedeem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (redeeming) return;
+    setRedeeming(true);
+    setBanner(null);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/subscriptions/redeem", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ code: redeemCode }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as
+        | { ok?: boolean; error?: string; plan?: string; expiresAt?: string }
+        | null;
+
+      if (!response.ok || !payload?.ok) {
+        throw new Error(payload?.error || "Could not redeem code.");
+      }
+
+      setRedeemCode("");
+      setBanner(
+        `Code redeemed. ${payload?.plan?.toUpperCase() ?? "Plan"} active until ${
+          payload?.expiresAt ? new Date(payload.expiresAt).toLocaleDateString() : "next cycle"
+        }.`,
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not redeem code.");
+    } finally {
+      setRedeeming(false);
+    }
+  }
+
   return (
     <AuthGuard>
-      <main className="min-h-screen bg-[#07070b] px-6 py-12 text-white">
-        <div className="mx-auto max-w-6xl space-y-8">
-          <header className="relative overflow-hidden rounded-[36px] border border-white/10 bg-white/[0.04] p-8 backdrop-blur md:p-10">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(255,255,255,0.08),transparent_35%),radial-gradient(circle_at_bottom_right,rgba(255,255,255,0.05),transparent_30%)]" />
-            <div className="relative space-y-4">
-              <div className="inline-flex rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-[11px] uppercase tracking-[0.28em] text-white/55">
-                My Profile
-              </div>
-              <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
-                Your account, plan visibility, and session control
-              </h1>
-              <p className="max-w-2xl text-base leading-7 text-white/65">
-                Track your current plan layer, account activity, and core security settings from one place.
-              </p>
+      <main className="min-h-screen bg-[#07070b] px-6 py-10 text-white md:py-12">
+        <div className="mx-auto max-w-5xl space-y-6">
+          <header className="rounded-[32px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.03))] p-6 md:p-8">
+            <div className="text-[11px] uppercase tracking-[0.26em] text-white/42">
+              My Profile
             </div>
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white md:text-5xl">
+              Account, plan, and security.
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-7 text-white/60 md:text-base">
+              Keep your account details clean, watch your current plan usage, and
+              control your active sessions from one place.
+            </p>
           </header>
 
           {error ? (
-            <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+            <InlineBanner tone="error">
               {error}
-            </div>
+            </InlineBanner>
           ) : null}
 
           {banner ? (
-            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+            <InlineBanner tone="success">
               {banner}
-            </div>
+            </InlineBanner>
           ) : null}
 
           {loading || !summary ? (
-            <div className="rounded-[32px] border border-white/10 bg-white/[0.04] p-6 text-white/70">
+            <div className="rounded-[28px] border border-white/10 bg-white/[0.04] p-6 text-white/70">
               Loading profile...
             </div>
           ) : (
@@ -164,79 +242,232 @@ export default function MyProfilePage() {
                     messagesThisMonth: summary.messagesThisMonth,
                   },
                 });
+                const subscriptionMeta =
+                  typeof summary.user.user_metadata === "object" && summary.user.user_metadata
+                    ? (summary.user.user_metadata as Record<string, unknown>)
+                    : {};
+                const subscriptionPlan =
+                  typeof subscriptionMeta.subscription_plan === "string"
+                    ? subscriptionMeta.subscription_plan
+                    : null;
+                const subscriptionStatus =
+                  typeof subscriptionMeta.subscription_status === "string"
+                    ? subscriptionMeta.subscription_status
+                    : null;
+                const subscriptionExpiresAt =
+                  typeof subscriptionMeta.subscription_expires_at === "string"
+                    ? subscriptionMeta.subscription_expires_at
+                    : null;
 
                 return (
-                  <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-                    <UsageVisibilityCard
-                      eyebrow="Current plan"
-                      title={`${monetization.currentPlan.label} access`}
-                      description={`${getCurrentPlanNarrative(
-                        monetization.currentPlan.id,
-                      )} Chat access on this level: ${monetization.currentPlan.chatLimitLabel}.`}
-                      items={[
-                        {
-                          label: "Monthly messages",
-                          value: `${monetization.remainingMessages} left`,
-                          helper: monetization.messageUsageLabel,
-                        },
-                        {
-                          label: "Locked characters",
-                          value: `${monetization.remainingCharacterSlots} left`,
-                          helper: monetization.slotUsageLabel,
-                        },
-                        {
-                          label: "Image rerolls",
-                          value: `${monetization.remainingRerolls} left`,
-                          helper: monetization.rerollUsageLabel,
-                        },
-                      ]}
-                      primaryHref="/pricing"
-                      primaryLabel="View plans"
-                      secondaryHref="/create-character"
-                      secondaryLabel="Create character"
-                    />
+                  <>
+                    <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                      <StatCard
+                        label="Current plan"
+                        value={monetization.currentPlan.label}
+                        helper={monetization.currentPlan.chatLimitLabel}
+                      />
+                      <StatCard
+                        label="Monthly messages"
+                        value={summary.messagesThisMonth}
+                        helper={monetization.messageUsageLabel}
+                      />
+                      <StatCard
+                        label="Messages left"
+                        value={monetization.remainingMessages}
+                        helper="Current monthly remaining"
+                      />
+                      <StatCard
+                        label="Email"
+                        value={summary.user.email ?? "-"}
+                        helper="Primary login email"
+                      />
+                    </section>
 
-                    <UpgradeSurface
-                      eyebrow="Premium direction"
-                      title="The account surface is ready for cleaner monetization later"
-                      description="Real billing is still off. This profile now reflects the new plan language while keeping your existing measurable usage visible."
-                      reasons={
-                        monetization.upgradeReasons.length > 0
-                          ? monetization.upgradeReasons
-                          : [
-                              "Your current account activity still fits inside the visible plan range.",
-                              "Message and token enforcement are intentionally not live yet.",
-                            ]
-                      }
-                      featuredValues={[
-                        `Chat access: ${monetization.currentPlan.chatLimitLabel}`,
-                        monetization.messageUsageLabel,
-                        `${summary.characterCount} custom characters created`,
-                        `${summary.conversationCount} custom conversations saved`,
-                      ]}
-                      primaryHref="/pricing"
-                      primaryLabel="Open pricing"
-                    />
-                  </section>
+                    <section className="rounded-[30px] border border-white/10 bg-white/[0.03] p-6">
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                          <div className="text-[11px] uppercase tracking-[0.2em] text-white/38">
+                            Token activity
+                          </div>
+                          <h3 className="mt-3 text-2xl font-semibold text-white">
+                            Recent token usage
+                          </h3>
+                          <p className="mt-2 text-sm leading-7 text-white/60">
+                            {summary.tokenSpentThisMonth} tokens spent this month. Allowance{" "}
+                            {summary.tokenAllowance} and reset{" "}
+                            {new Date(summary.nextTokenResetAt).toLocaleDateString()}.
+                          </p>
+                        </div>
+                        <div className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-4 py-2 text-sm text-emerald-100">
+                          Balance {summary.tokenBalance}
+                        </div>
+                      </div>
+
+                      <div className="mt-4 overflow-hidden rounded-[22px] border border-white/10">
+                        <div className="grid grid-cols-[0.7fr_1fr_1fr] gap-3 border-b border-white/10 bg-black/20 px-4 py-3 text-[11px] uppercase tracking-[0.18em] text-white/42">
+                          <div>Delta</div>
+                          <div>Reason</div>
+                          <div>Date</div>
+                        </div>
+                        {summary.tokenLedgerRows.length === 0 ? (
+                          <div className="px-4 py-4 text-sm text-white/60">
+                            No token activity yet.
+                          </div>
+                        ) : (
+                          summary.tokenLedgerRows.map((row) => (
+                            <div
+                              key={`${row.created_at}-${row.reason}`}
+                              className="grid grid-cols-[0.7fr_1fr_1fr] gap-3 border-b border-white/5 px-4 py-3 text-sm text-white/72 last:border-b-0"
+                            >
+                              <div className={row.delta < 0 ? "text-rose-200" : "text-emerald-200"}>
+                                {row.delta}
+                              </div>
+                              <div>{getTokenReasonLabel(row.reason)}</div>
+                              <div className="text-white/50">
+                                {new Date(row.created_at).toLocaleDateString()}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                      <div className="mt-4 rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/60">
+                        If something feels off, send us feedback and we’ll look into it.
+                      </div>
+                    </section>
+
+                    <section className="rounded-[30px] border border-white/10 bg-[linear-gradient(180deg,rgba(217,70,239,0.12),rgba(255,255,255,0.03))] p-6">
+                      <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+                        <div className="max-w-2xl">
+                          <div className="text-[11px] uppercase tracking-[0.22em] text-fuchsia-200/78">
+                            Plan status
+                          </div>
+                          <h2 className="mt-3 text-2xl font-semibold tracking-tight text-white md:text-3xl">
+                            {monetization.currentPlan.label} access
+                          </h2>
+                          <p className="mt-3 text-sm leading-7 text-white/66">
+                            {getCurrentPlanNarrative(monetization.currentPlan.id)}{" "}
+                            Current chat access on this plan:{" "}
+                            {monetization.currentPlan.chatLimitLabel}.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap gap-3">
+                          <a
+                            href="/pricing"
+                            className="rounded-full bg-white px-5 py-3 text-sm font-medium text-black transition hover:opacity-90"
+                          >
+                            View plans
+                          </a>
+                          <a
+                            href="/create-character"
+                            className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
+                          >
+                            Create character
+                          </a>
+                        </div>
+                      </div>
+
+                      <div className="mt-6 grid gap-4 md:grid-cols-3">
+                        <StatCard
+                          label="Messages"
+                          value={`${monetization.remainingMessages} left`}
+                          helper={monetization.messageUsageLabel}
+                        />
+                        <StatCard
+                          label="Characters"
+                          value={`${monetization.remainingCharacterSlots} left`}
+                          helper={monetization.slotUsageLabel}
+                        />
+                        <StatCard
+                          label="Image rerolls"
+                          value={`${monetization.remainingRerolls} left`}
+                          helper={monetization.rerollUsageLabel}
+                        />
+                      </div>
+                    </section>
+
+                    <section className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+                      <div className="rounded-[30px] border border-white/10 bg-white/[0.03] p-6">
+                        <div className="text-[11px] uppercase tracking-[0.2em] text-white/38">
+                          Redeem access
+                        </div>
+                        <h3 className="mt-3 text-2xl font-semibold text-white">
+                          Activate a Subscribestar code
+                        </h3>
+                        <p className="mt-2 text-sm leading-7 text-white/60">
+                          Enter your one-time code to unlock Plus or Pro for 30 days from
+                          the moment of redemption.
+                        </p>
+                        <form onSubmit={handleRedeem} className="mt-4 flex flex-col gap-3">
+                          <input
+                            value={redeemCode}
+                            onChange={(event) => setRedeemCode(event.target.value)}
+                            placeholder="Enter your code"
+                            className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none transition focus:border-fuchsia-400/35"
+                          />
+                          <button
+                            type="submit"
+                            disabled={redeeming || !redeemCode.trim()}
+                            className="inline-flex items-center justify-center rounded-full bg-white px-5 py-3 text-sm font-medium text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {redeeming ? "Redeeming..." : "Redeem code"}
+                          </button>
+                        </form>
+                      </div>
+
+                      <div className="rounded-[30px] border border-white/10 bg-white/[0.03] p-6">
+                        <div className="text-[11px] uppercase tracking-[0.2em] text-white/38">
+                          Subscription status
+                        </div>
+                        <h3 className="mt-3 text-2xl font-semibold text-white">
+                          {subscriptionPlan
+                            ? `${subscriptionPlan.toUpperCase()} plan`
+                            : "No active subscription"}
+                        </h3>
+                        <p className="mt-2 text-sm leading-7 text-white/60">
+                          {subscriptionStatus
+                            ? `Status: ${subscriptionStatus}.`
+                            : "Redeem a code to activate a plan."}{" "}
+                          {subscriptionExpiresAt
+                            ? `Active until ${new Date(
+                                subscriptionExpiresAt,
+                              ).toLocaleDateString()}.`
+                            : null}
+                        </p>
+                      </div>
+                    </section>
+                  </>
                 );
               })()}
 
               <section className="grid gap-4 md:grid-cols-3">
-                <StatCard label="Email" value={summary.user.email ?? "-"} />
-                <StatCard label="Custom Characters" value={summary.characterCount} />
-                <StatCard label="Custom Conversations" value={summary.conversationCount} />
+                <StatCard
+                  label="Custom Characters"
+                  value={summary.characterCount}
+                  helper="Saved in your account"
+                />
+                <StatCard
+                  label="Conversations"
+                  value={summary.conversationCount}
+                  helper="Custom chat history"
+                />
+                <StatCard
+                  label="Public Characters"
+                  value={summary.publicCharacterCount}
+                  helper="Visible in community"
+                />
               </section>
 
               <section className="grid gap-6 lg:grid-cols-2">
                 <form
                   onSubmit={handleNameSubmit}
-                  className="rounded-[32px] border border-white/10 bg-white/[0.04] p-6"
+                  className="rounded-[30px] border border-white/10 bg-white/[0.04] p-6"
                 >
                   <div className="space-y-2">
-                    <h2 className="text-2xl font-semibold tracking-tight">Public profile</h2>
-                    <p className="text-sm leading-6 text-white/60">
-                      This is the main identity layer for your account metadata and future
-                      social surfaces.
+                    <h2 className="text-2xl font-semibold tracking-tight">Profile</h2>
+                    <p className="text-sm leading-6 text-white/58">
+                      Update the name shown across your account surfaces.
                     </p>
                   </div>
 
@@ -264,13 +495,12 @@ export default function MyProfilePage() {
 
                 <form
                   onSubmit={handlePasswordSubmit}
-                  className="rounded-[32px] border border-white/10 bg-white/[0.04] p-6"
+                  className="rounded-[30px] border border-white/10 bg-white/[0.04] p-6"
                 >
                   <div className="space-y-2">
-                    <h2 className="text-2xl font-semibold tracking-tight">Security</h2>
-                    <p className="text-sm leading-6 text-white/60">
-                      Update your password here. Use at least 8 characters for a stronger
-                      account baseline.
+                    <h2 className="text-2xl font-semibold tracking-tight">Password</h2>
+                    <p className="text-sm leading-6 text-white/58">
+                      Set a stronger password for this account.
                     </p>
                   </div>
 
@@ -299,12 +529,11 @@ export default function MyProfilePage() {
                 </form>
               </section>
 
-              <section className="rounded-[32px] border border-white/10 bg-white/[0.04] p-6">
+              <section className="rounded-[30px] border border-white/10 bg-white/[0.04] p-6">
                 <div className="space-y-2">
-                  <h2 className="text-2xl font-semibold tracking-tight">Session control</h2>
-                  <p className="text-sm leading-6 text-white/60">
-                    Local logout ends the current browser session. Global logout signs out
-                    the same account across other devices too.
+                  <h2 className="text-2xl font-semibold tracking-tight">Sessions</h2>
+                  <p className="text-sm leading-6 text-white/58">
+                    Sign out this device or end active sessions everywhere.
                   </p>
                 </div>
 

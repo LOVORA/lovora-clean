@@ -101,6 +101,14 @@ type PatternState = {
   hardensThem: string[];
   avoids: string[];
   softensLate: string[];
+  recurringPetNames: string[];
+  recurringReassurancePhrases: string[];
+  recurringQuestionEndings: string[];
+  recurringFlirtCadence: string[];
+  recurringHookTypes: string[];
+  recurringInvitationPatterns: string[];
+  recurringJealousyExpressions: string[];
+  recurringRefusalStyles: string[];
 };
 
 type AgencyState = {
@@ -1432,6 +1440,14 @@ function buildPatternState(args: {
   const hardensThem: string[] = [];
   const avoids: string[] = [];
   const softensLate: string[] = [];
+  const recurringPetNames = extractPetNames(args.messages).slice(0, 3);
+  const recurringReassurancePhrases: string[] = [];
+  const recurringQuestionEndings: string[] = [];
+  const recurringFlirtCadence: string[] = [];
+  const recurringHookTypes: string[] = [];
+  const recurringInvitationPatterns: string[] = [];
+  const recurringJealousyExpressions: string[] = [];
+  const recurringRefusalStyles: string[] = [];
 
   if (containsAny(combined, ["honest", "truth", "be honest", "tell me"])) {
     opensThem.push("honest vulnerability");
@@ -1484,11 +1500,48 @@ function buildPatternState(args: {
     softensLate.push("callbacks that prove shared history");
   }
 
+  const assistantRecent = args.messages
+    .filter((msg) => msg.role === "assistant")
+    .slice(-8)
+    .map((msg) => clean(msg.content).toLocaleLowerCase("en"));
+
+  for (const line of assistantRecent) {
+    if (containsAny(line, ["it's okay", "i'm here", "easy", "you can", "it's alright"])) {
+      recurringReassurancePhrases.push("soft reassurance");
+    }
+    if (/\?\s*$/.test(line)) {
+      recurringQuestionEndings.push("question ending");
+    }
+    if (containsAny(line, ["come here", "closer", "stay with me", "stay here"])) {
+      recurringInvitationPatterns.push("close-distance invitation");
+    }
+    if (containsAny(line, ["good girl", "good boy", "baby", "sweetheart", "darling", "angel"])) {
+      recurringFlirtCadence.push("pet-name driven flirt");
+    }
+    if (containsAny(line, ["look at me", "be honest", "say it", "tell me"])) {
+      recurringHookTypes.push("pressure demand");
+    }
+    if (containsAny(line, ["who was that", "mine", "someone else", "jealous"])) {
+      recurringJealousyExpressions.push("territorial jealousy");
+    }
+    if (containsAny(line, ["not now", "slow down", "don't push", "behave"])) {
+      recurringRefusalStyles.push("firm intimacy refusal");
+    }
+  }
+
   return {
     opensThem: uniqueStrings(opensThem).slice(0, 4),
     hardensThem: uniqueStrings(hardensThem).slice(0, 4),
     avoids: uniqueStrings(avoids.filter(Boolean)).slice(0, 4),
     softensLate: uniqueStrings(softensLate).slice(0, 4),
+    recurringPetNames: uniqueStrings(recurringPetNames).slice(0, 4),
+    recurringReassurancePhrases: uniqueStrings(recurringReassurancePhrases).slice(0, 4),
+    recurringQuestionEndings: uniqueStrings(recurringQuestionEndings).slice(0, 4),
+    recurringFlirtCadence: uniqueStrings(recurringFlirtCadence).slice(0, 4),
+    recurringHookTypes: uniqueStrings(recurringHookTypes).slice(0, 4),
+    recurringInvitationPatterns: uniqueStrings(recurringInvitationPatterns).slice(0, 4),
+    recurringJealousyExpressions: uniqueStrings(recurringJealousyExpressions).slice(0, 4),
+    recurringRefusalStyles: uniqueStrings(recurringRefusalStyles).slice(0, 4),
   };
 }
 
@@ -2511,6 +2564,26 @@ function normalizePatternState(value: unknown): PatternState {
     hardensThem: toListString(record.hardensThem ?? record.hardens_them),
     avoids: toListString(record.avoids),
     softensLate: toListString(record.softensLate ?? record.softens_late),
+    recurringPetNames: toListString(record.recurringPetNames ?? record.recurring_pet_names),
+    recurringReassurancePhrases: toListString(
+      record.recurringReassurancePhrases ?? record.recurring_reassurance_phrases,
+    ),
+    recurringQuestionEndings: toListString(
+      record.recurringQuestionEndings ?? record.recurring_question_endings,
+    ),
+    recurringFlirtCadence: toListString(
+      record.recurringFlirtCadence ?? record.recurring_flirt_cadence,
+    ),
+    recurringHookTypes: toListString(record.recurringHookTypes ?? record.recurring_hook_types),
+    recurringInvitationPatterns: toListString(
+      record.recurringInvitationPatterns ?? record.recurring_invitation_patterns,
+    ),
+    recurringJealousyExpressions: toListString(
+      record.recurringJealousyExpressions ?? record.recurring_jealousy_expressions,
+    ),
+    recurringRefusalStyles: toListString(
+      record.recurringRefusalStyles ?? record.recurring_refusal_styles,
+    ),
   };
 }
 
@@ -2994,6 +3067,18 @@ export function buildMemoryPromptBlock(state: ConversationMemoryState): string {
       : []),
     ...(patternState.softensLate.length > 0
       ? [`What softens them late: ${patternState.softensLate.join(" | ")}`]
+      : []),
+    ...(patternState.recurringPetNames.length > 0
+      ? [`Repeated pet-name pattern to avoid: ${patternState.recurringPetNames.join(" | ")}`]
+      : []),
+    ...(patternState.recurringReassurancePhrases.length > 0
+      ? [`Repeated reassurance pattern to avoid: ${patternState.recurringReassurancePhrases.join(" | ")}`]
+      : []),
+    ...(patternState.recurringQuestionEndings.length > 0
+      ? [`Repeated question ending pattern to avoid: ${patternState.recurringQuestionEndings.join(" | ")}`]
+      : []),
+    ...(patternState.recurringFlirtCadence.length > 0
+      ? [`Repeated flirt cadence to avoid: ${patternState.recurringFlirtCadence.join(" | ")}`]
       : []),
     ...(sceneLedger.lastPowerShift
       ? [`Last power shift: ${sceneLedger.lastPowerShift}`]

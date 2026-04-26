@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { sanitizeNextPath } from "@/lib/navigation";
 import type { Database } from "@/types/supabase";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -33,21 +34,7 @@ if (!globalForSupabase.__lovoraSupabase) {
   globalForSupabase.__lovoraSupabase = supabase;
 }
 
-export function sanitizeNextPath(raw?: string | null): string {
-  if (!raw || typeof raw !== "string") {
-    return "/my-characters";
-  }
-
-  if (!raw.startsWith("/")) {
-    return "/my-characters";
-  }
-
-  if (raw.startsWith("//")) {
-    return "/my-characters";
-  }
-
-  return raw;
-}
+export { sanitizeNextPath };
 
 export function clearLegacyLovoraLocalData(): void {
   if (typeof window === "undefined") return;

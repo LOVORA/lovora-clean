@@ -126,7 +126,7 @@ const VARIATION_GENERATION_DEFAULTS = {
   numberResults: 4,
   steps: 30,
   cfgScale: 7.5,
-  strength: 15,
+  strength: 8,
 } as const;
 
 function isGrokImagineImageModel(model?: string | null) {
@@ -145,10 +145,10 @@ function supportsReferenceImages(model?: string | null) {
 
 function getBalancedSeedStrength(model?: string | null) {
   if (supportsReferenceImages(model)) {
-    return 0.78;
+    return 0.86;
   }
 
-  return 0.75;
+  return 0.88;
 }
 
 function getInitialDimensions(outputType?: unknown, model?: string | null) {
@@ -326,6 +326,13 @@ function buildStrictVariationPositivePrompt(input: BuildVariationRequestInput) {
 
   return uniqueClauses([
     ...REFERENCE_REALISM_POSITIVE_ANCHORS,
+    "use the reference image as the face and body source of truth",
+    "identity lock is mandatory",
+    "same person from the reference image",
+    "same face as the reference image",
+    "same body proportions as the reference image",
+    "preserve reference face geometry exactly",
+    "preserve reference body measurements exactly",
     "same adult fictional woman",
     "same exact face identity",
     "same face identity",
@@ -361,6 +368,7 @@ function buildStrictVariationPositivePrompt(input: BuildVariationRequestInput) {
     cleanContractValue(contract?.bodyType)
       ? `same ${cleanContractValue(contract?.bodyType)} body type`
       : null,
+    "same shoulder width, torso length, waist ratio, hip ratio, and bust scale",
     cleanContractValue(contract?.bustSize)
       ? `same ${cleanContractValue(contract?.bustSize)} bust`
       : null,
@@ -448,6 +456,8 @@ function buildStrictVariationPositivePrompt(input: BuildVariationRequestInput) {
       "same woman, different shot",
     ]),
     "new pose and crop only",
+    "variation changes are limited to pose, outfit details, lighting, and background styling",
+    "do not reinterpret the character design",
   ]).join(", ");
 }
 
@@ -482,8 +492,17 @@ function buildStrictVariationNegativePrompt(input: BuildVariationRequestInput) {
     ...REFERENCE_REALISM_NEGATIVE_ANCHORS,
     ...lockedNegatives,
     "identity drift",
+    "reference image ignored",
+    "new person",
     "face drift",
     "different woman",
+    "different body",
+    "different body size",
+    "different measurements",
+    "different shoulder width",
+    "different torso length",
+    "different waist ratio",
+    "different hip ratio",
     "different face shape",
     "changed eye spacing",
     "changed hairline",
@@ -492,6 +511,8 @@ function buildStrictVariationNegativePrompt(input: BuildVariationRequestInput) {
     "changed hair identity",
     "changed body proportions",
     "changed silhouette",
+    "redesigned character",
+    "new character design",
     cleanContractValue(contract?.outfit) ? "wrong outfit" : null,
     cleanContractValue(contract?.outfit) ? "wardrobe drift" : null,
     contract?.nudityMode ? "wrong nudity class" : null,

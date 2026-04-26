@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { trackServerEvent } from "@/lib/analytics";
 import { buildStudioImagePromptSummary } from "@/lib/create-character/studio-builder";
 import {
   deriveLifeStageProfile,
@@ -48,6 +49,11 @@ import {
 import { getCharacterBySlug } from "@/lib/characters";
 import { resolveAccessibleCustomCharacterById } from "@/lib/server/custom-character-ownership";
 import { createClient } from "@/lib/supabase/server";
+import { resolvePlanId } from "@/lib/monetization";
+import { enhancePhotoStudioPromptWithGrok } from "@/lib/photo-studio/grok-prompt-enhancer";
+import { consumeToken, ensureMonthlyTokenBalance } from "@/lib/token-balance";
+import { applyRateLimit, readClientIp } from "@/lib/rate-limit";
+import { getImageTokenCost } from "@/lib/token-costs";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -147,6 +153,14 @@ function parseBody(input: unknown): GenerateImageRouteBody | null {
       ? (input.moderation as Partial<ImageModerationSnapshot>)
       : undefined,
     previewOnly: input.previewOnly === true,
+    persistPreviewSelection: input.persistPreviewSelection === true,
+    consumeTokens: input.consumeTokens === true,
+    tokenChargeType:
+      input.tokenChargeType === "character_preview_reroll" ||
+      input.tokenChargeType === "studio_generate" ||
+      input.tokenChargeType === "photo_reroll"
+        ? input.tokenChargeType
+        : undefined,
     previewImageUrl:
       typeof input.previewImageUrl === "string" && input.previewImageUrl.trim()
         ? input.previewImageUrl.trim()
@@ -200,6 +214,26 @@ function getDefaultProviderModel(args: {
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getTokenChargeConfig(requestBody: GenerateImageRouteBody) {
+  if (!requestBody.userId) return null;
+  if (requestBody.tokenChargeType) {
+    return {
+      amount: getImageTokenCost(requestBody.tokenChargeType),
+      reason: requestBody.tokenChargeType,
+    };
+  }
+  if (
+    requestBody.consumeTokens === true &&
+    (requestBody.kind === "gallery" || requestBody.kind === "avatar")
+  ) {
+    return {
+      amount: getImageTokenCost("photo_reroll"),
+      reason: "photo_reroll" as const,
+    };
+  }
+  return null;
 }
 
 async function getCustomCharacterWithRetry(args: {
@@ -460,6 +494,10 @@ function buildConsistencyVariationDelta(promptInput: CharacterImagePromptInput) 
     ...(promptInput.selectionContractSummary ?? []).slice(0, 10),
     ...(promptInput.imageMoodContractSummary ?? []).slice(0, 6),
     "same character identity",
+    "reference image is the mandatory face and body source of truth",
+    "preserve the reference image face exactly",
+    "preserve the reference image body proportions exactly",
+    "same person, not a similar person",
     "same exact face identity",
     "same face identity",
     "same facial bone structure",
@@ -467,6 +505,7 @@ function buildConsistencyVariationDelta(promptInput: CharacterImagePromptInput) 
     "same eye shape, brow read, nose balance, and lip balance",
     "same hairline and same mature face design",
     "same body proportions",
+    "same shoulder width, torso length, waist ratio, hip ratio, bust scale, and overall measurements",
     "same skin tone and overall silhouette",
     `preserve the same adult life-stage presence: ${lifeStageProfile.maturityFrame}`,
     `keep facial maturity and styling polish consistent: ${visualChoiceProfile.faceMaturity}`,
@@ -524,6 +563,8 @@ function buildConsistencyVariationDelta(promptInput: CharacterImagePromptInput) 
       ? "keep the same soft feminine face bias with a gentle jawline and smooth facial transitions"
       : "",
     "do not redesign the woman",
+    "do not create a new face or a new body",
+    "do not use only a vibe match; match the same reference identity",
     "do not change the face shape, hairline, or eye spacing",
     promptInput.bodyReadPriority === "high"
       ? "keep chest, waist, hips, and body proportions clearly readable in frame"
@@ -577,6 +618,7 @@ function buildConsistencyVariationDelta(promptInput: CharacterImagePromptInput) 
       ? "do not drift into masculine or overly angular facial structure"
       : "",
     "do not change bust size or breast shape",
+    "do not change body size, torso length, waist ratio, hip ratio, or shoulder width",
     "face, body, and overall identity must not change",
     promptInput.studioMode === "adult"
       ? "preserve face, body, and age identity while allowing the selected adult preset to change the pose and camera plan"
@@ -681,10 +723,39 @@ export async function POST(request: Request) {
       return jsonError("User authentication required.", 401);
     }
 
-    const effectivePromptInput =
+    if (!isDraft && serverSupabase) {
+      const ip = readClientIp(request.headers);
+      const limitCheck = await applyRateLimit({
+        client: serverSupabase as never,
+        key: `image:generate:${ip}`,
+        limit: 12,
+        windowSeconds: 60,
+      });
+
+      if (!limitCheck.allowed) {
+        return jsonError("Too many image requests. Please slow down.", 429);
+      }
+    }
+
+    const sanitizedPromptInput =
       requestBody.kind === "gallery"
         ? sanitizeStudioGenerationPromptInput(requestBody.promptInput)
         : requestBody.promptInput;
+    const hasPreviewImage =
+      !isDraft &&
+      Boolean(requestBody.previewImageUrl && requestBody.previewImageUrl.trim().length > 0);
+    const isPersistingPreviewSelection =
+      hasPreviewImage && requestBody.persistPreviewSelection === true;
+    const shouldEnhanceGalleryPrompt =
+      requestBody.kind === "gallery" &&
+      requestBody.previewOnly === true &&
+      !isPersistingPreviewSelection;
+    const effectivePromptInput = shouldEnhanceGalleryPrompt
+      ? await enhancePhotoStudioPromptWithGrok({
+          input: sanitizedPromptInput,
+          apiKey: process.env.OPENROUTER_API_KEY,
+        })
+      : sanitizedPromptInput;
 
     let moderation = normalizeModerationSnapshot(requestBody.moderation);
 
@@ -809,9 +880,37 @@ export async function POST(request: Request) {
       );
     }
 
-    const usePreviewImage =
-      !isDraft &&
-      Boolean(requestBody.previewImageUrl && requestBody.previewImageUrl.trim().length > 0);
+    const usePreviewImage = hasPreviewImage;
+    const persistPreviewSelection =
+      usePreviewImage && requestBody.persistPreviewSelection === true;
+    const usePreviewImageReference = usePreviewImage && !persistPreviewSelection;
+
+    if (serverSupabase && requestBody.userId) {
+      const {
+        data: { user },
+        error: authError,
+      } = await serverSupabase.auth.getUser();
+
+      if (authError || !user || user.id !== requestBody.userId) {
+        return jsonError("Authentication required.", 401);
+      }
+
+      const planId = resolvePlanId(user);
+      const tokenChargeConfig = getTokenChargeConfig(requestBody);
+      const tokenBalance = await ensureMonthlyTokenBalance({
+        client: serverSupabase as never,
+        userId: user.id,
+        planId,
+      });
+
+      if (tokenChargeConfig) {
+        if (tokenBalance.balance < tokenChargeConfig.amount) {
+          return jsonError("Not enough tokens for this image request.", 403, {
+            errorCode: "TOKEN_BALANCE_LOW",
+          });
+        }
+      }
+    }
 
     const customCharacter =
       !isDraft && requestBody.userId && serverSupabase
@@ -1001,11 +1100,45 @@ export async function POST(request: Request) {
       );
     }
 
+    resolvedProviderModel =
+      generationResult.candidates[0]?.model ?? resolvedProviderModel;
+
     const selectedCandidate =
       getSelectedCandidate(
         generationResult.candidates,
         requestBody.selectedCandidateId ?? null,
       ) ?? generationResult.candidates[0] ?? null;
+
+    if ((isDraft || requestBody.previewOnly) && serverSupabase && requestBody.userId) {
+      const tokenChargeConfig = getTokenChargeConfig(requestBody);
+      if (tokenChargeConfig) {
+        try {
+          await consumeToken({
+            client: serverSupabase as never,
+            userId: requestBody.userId,
+            amount: tokenChargeConfig.amount,
+            reason: tokenChargeConfig.reason,
+            metadata: {
+              characterId: requestBody.characterId,
+              kind: requestBody.kind,
+              previewOnly: requestBody.previewOnly === true,
+              consumeTokens: Boolean(requestBody.consumeTokens),
+              tokenChargeType: requestBody.tokenChargeType ?? null,
+            },
+          });
+        } catch (error) {
+          if (error instanceof Error && error.message.includes("TOKEN_BALANCE_LOW")) {
+            return jsonError("Not enough tokens for this image request.", 403, {
+              errorCode: "TOKEN_BALANCE_LOW",
+            });
+          }
+          return jsonError(
+            error instanceof Error ? error.message : "Token spend failed.",
+            500,
+          );
+        }
+      }
+    }
 
     if (isDraft || requestBody.previewOnly) {
       return NextResponse.json({
@@ -1038,7 +1171,7 @@ export async function POST(request: Request) {
       });
     }
 
-    if (usePreviewImage) {
+    if (usePreviewImageReference) {
       if (!serverSupabase || !requestBody.userId) {
         return jsonError("Image storage session could not be established.", 500);
       }
@@ -1251,6 +1384,29 @@ export async function POST(request: Request) {
         externalJobId: generationResult.externalJobId ?? null,
       },
     );
+
+    if (requestBody.userId) {
+      await trackServerEvent({
+        eventName:
+          requestBody.tokenChargeType === "studio_generate"
+            ? "photo_generated"
+            : requestBody.tokenChargeType === "photo_reroll" ||
+                requestBody.tokenChargeType === "character_preview_reroll" ||
+                requestBody.consumeTokens === true
+              ? "photo_reroll_used"
+              : "photo_generated",
+        userId: requestBody.userId,
+        pagePath: "/photo-studio",
+        planId: null,
+        metadata: {
+          characterId: requestBody.characterId,
+          kind: requestBody.kind ?? "avatar",
+          consumeTokens: Boolean(requestBody.consumeTokens),
+          tokenChargeType: requestBody.tokenChargeType ?? null,
+          previewOnly: Boolean(requestBody.previewOnly),
+        },
+      });
+    }
 
     return NextResponse.json({
       ok: true,

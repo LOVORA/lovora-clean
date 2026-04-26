@@ -32,6 +32,12 @@ type BuiltInConversationRow = {
   updated_at: string;
 };
 
+type StudioSessionRow = {
+  built_in_character_slug: string | null;
+  custom_character_id: string | null;
+  updated_at: string | null;
+};
+
 type ImageRow = {
   character_id: string | null;
   storage_bucket?: string | null;
@@ -77,7 +83,7 @@ function formatRelativeDate(value: string | null) {
 function getSourceLabel(source: StudioCard["source"]) {
   switch (source) {
     case "my_character":
-      return "My Character";
+      return "Your Character";
     case "community":
       return "Community";
     default:
@@ -85,57 +91,127 @@ function getSourceLabel(source: StudioCard["source"]) {
   }
 }
 
-function StudioCharacterCard({ item }: { item: StudioCard }) {
+function getDetailHref(item: StudioCard) {
+  switch (item.source) {
+    case "my_character":
+      return `/my-characters/${item.slug}`;
+    case "community":
+      return `/community/${item.slug}`;
+    default:
+      return `/characters/${item.slug}`;
+  }
+}
+
+function getChatHref(item: StudioCard) {
+  return item.source === "professional" ? `/chat/${item.slug}` : `/chat/custom/${item.slug}`;
+}
+
+function StudioCardAction({
+  href,
+  label,
+  tone = "default",
+}: {
+  href: string;
+  label: string;
+  tone?: "default" | "primary";
+}) {
   return (
     <Link
-      href={item.href}
-      className="group overflow-hidden rounded-[28px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.05),rgba(255,255,255,0.02))] transition hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/[0.05] hover:shadow-[0_24px_80px_rgba(0,0,0,0.24)]"
+      href={href}
+      className={
+        tone === "primary"
+          ? "inline-flex h-11 min-w-[90px] items-center justify-center rounded-full bg-white px-5 text-sm font-semibold text-black transition hover:opacity-90"
+          : "inline-flex h-11 min-w-[90px] items-center justify-center rounded-full border border-white/10 bg-white/5 px-5 text-sm font-medium text-white/78 transition hover:border-white/20 hover:bg-white/10 hover:text-white"
+      }
     >
-      <div className="relative h-72 w-full bg-gradient-to-br from-fuchsia-500/20 via-slate-900 to-cyan-500/20">
+      {label}
+    </Link>
+  );
+}
+
+function StudioCharacterCard({ item }: { item: StudioCard }) {
+  const sourceLabel = getSourceLabel(item.source);
+  const savedLabel = item.photoCount === 1 ? "1 saved" : `${item.photoCount} saved`;
+  const updatedLabel = formatRelativeDate(item.updatedAt);
+
+  return (
+    <article
+      className="group flex min-h-[620px] flex-col overflow-hidden rounded-[30px] border border-white/10 bg-[#080c19] shadow-[0_24px_90px_rgba(0,0,0,0.22)] transition duration-300 hover:-translate-y-1 hover:border-white/18 hover:shadow-[0_28px_100px_rgba(0,0,0,0.34)]"
+    >
+      <Link
+        href={item.href}
+        className="relative block h-[340px] overflow-hidden bg-gradient-to-br from-fuchsia-500/16 via-slate-900 to-cyan-500/14"
+      >
         {item.imageUrl ? (
-          <Image
-            src={item.imageUrl}
-            alt={item.name}
-            fill
-            unoptimized
-            className="object-contain bg-black/30 object-center"
-          />
+          <>
+            <Image
+              src={item.imageUrl}
+              alt=""
+              fill
+              unoptimized
+              aria-hidden="true"
+              className="scale-125 object-cover object-center opacity-22 blur-[44px] saturate-75"
+              sizes="(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw"
+            />
+            <div className="absolute inset-0 bg-[#080c19]/18" />
+            <Image
+              src={item.imageUrl}
+              alt={item.name}
+              fill
+              unoptimized
+              className="p-1 object-contain object-center drop-shadow-[0_18px_40px_rgba(0,0,0,0.28)] transition duration-700 group-hover:scale-[1.015]"
+              sizes="(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw"
+            />
+          </>
         ) : (
-          <div className="flex h-full items-center justify-center">
-            <div className="flex h-24 w-24 items-center justify-center rounded-[28px] border border-white/10 bg-black/30 text-3xl font-semibold text-white/90">
+          <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_center,rgba(217,70,239,0.16),transparent_42%)]">
+            <div className="flex h-24 w-24 items-center justify-center rounded-[28px] border border-white/10 bg-black/30 text-3xl font-semibold text-white/90 shadow-[0_18px_60px_rgba(0,0,0,0.28)]">
               {item.name.slice(0, 1)}
             </div>
           </div>
         )}
-        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(5,8,22,0.82),transparent_48%)]" />
-        <div className="absolute inset-x-0 bottom-0 p-4">
-          <div className="flex flex-wrap gap-2">
-            <span className="rounded-full border border-white/10 bg-black/35 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-white/78 backdrop-blur">
-              {getSourceLabel(item.source)}
+        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(5,8,22,0.18),transparent_42%)]" />
+        <div className="absolute right-4 top-4 rounded-full border border-white/10 bg-black/38 px-3 py-1 text-xs font-medium text-white/82 shadow-[0_10px_30px_rgba(0,0,0,0.25)] backdrop-blur-md">
+          {savedLabel}
+        </div>
+      </Link>
+
+      <div className="flex flex-1 flex-col p-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-white/68">
+            {sourceLabel}
+          </span>
+          {item.source !== "professional" ? (
+            <span className="rounded-full border border-cyan-400/18 bg-cyan-400/8 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-cyan-100/78">
+              Public
             </span>
-            <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-cyan-100 backdrop-blur">
-              {item.photoCount} saved photos
-            </span>
+          ) : null}
+        </div>
+
+        <div className="mt-5">
+          <Link
+            href={item.href}
+            className="text-2xl font-semibold tracking-tight text-white transition hover:text-cyan-100"
+          >
+            {item.name}
+          </Link>
+          <div className="mt-2 text-sm text-white/48">{updatedLabel}</div>
+        </div>
+
+        <p className="mt-5 line-clamp-3 text-sm leading-7 text-white/68">
+          {item.headline}
+        </p>
+
+        <div className="mt-auto pt-6">
+          <div className="mb-5 border-t border-white/10" />
+          <div className="flex flex-wrap gap-3">
+            <StudioCardAction href={getDetailHref(item)} label="View" />
+            <StudioCardAction href={getChatHref(item)} label="Chat" tone="primary" />
+            <StudioCardAction href={item.href} label="Studio" />
           </div>
         </div>
       </div>
-      <div className="p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="text-lg font-semibold text-white">{item.name}</div>
-            <div className="mt-2 text-sm leading-6 text-white/64">
-              {item.headline}
-            </div>
-          </div>
-          <div className="shrink-0 text-[11px] uppercase tracking-[0.18em] text-white/38">
-            {formatRelativeDate(item.updatedAt)}
-          </div>
-        </div>
-        <div className="mt-4 text-sm text-white/72">
-          Choose an outfit, pose, and background while keeping the same identity locked across every new shot.
-        </div>
-      </div>
-    </Link>
+    </article>
   );
 }
 
@@ -176,20 +252,30 @@ export default async function PhotoStudioHomePage() {
     latestCustomConversationById.set(row.custom_character_id, row.updated_at ?? null);
   }
 
-  const customIds = Array.from(latestCustomConversationById.keys());
-  const { data: customRowsRaw, error: customError } =
-    customIds.length > 0
-      ? await supabase
-          .from("custom_characters")
-          .select("id, slug, name, headline, payload, primary_image_url, updated_at, user_id")
-          .in("id", customIds)
-      : { data: [], error: null };
+  const { data: studioSessionRowsRaw, error: studioSessionError } = await supabase
+    .from("studio_sessions")
+    .select("built_in_character_slug, custom_character_id, updated_at")
+    .eq("user_id", user.id)
+    .order("updated_at", { ascending: false });
 
-  if (customError) {
-    throw new Error(customError.message);
+  if (studioSessionError) {
+    throw new Error(studioSessionError.message);
   }
 
-  const customRows = (customRowsRaw ?? []) as CustomCharacterRow[];
+  const latestCustomStudioSessionById = new Map<string, string | null>();
+  const latestBuiltInStudioSessionBySlug = new Map<string, string | null>();
+  for (const row of (studioSessionRowsRaw ?? []) as StudioSessionRow[]) {
+    if (row.custom_character_id && !latestCustomStudioSessionById.has(row.custom_character_id)) {
+      latestCustomStudioSessionById.set(row.custom_character_id, row.updated_at ?? null);
+    }
+    if (
+      row.built_in_character_slug &&
+      !latestBuiltInStudioSessionBySlug.has(row.built_in_character_slug)
+    ) {
+      latestBuiltInStudioSessionBySlug.set(row.built_in_character_slug, row.updated_at ?? null);
+    }
+  }
+
   const { data: builtInConversationsRaw, error: builtInConversationError } =
     await supabase
       .from("conversations")
@@ -210,24 +296,61 @@ export default async function PhotoStudioHomePage() {
     latestBuiltInBySlug.set(row.character_slug, row);
   }
 
-  const builtInSlugs = Array.from(latestBuiltInBySlug.keys());
-  const allCharacterIds = [...customRows.map((row) => row.id), ...builtInSlugs];
-
-  const { data: imageRowsRaw } =
-    allCharacterIds.length > 0
-      ? await supabase
-          .from("character_images")
-          .select(
-            "character_id, storage_bucket, storage_path, public_url, is_primary, image_type, created_at",
-          )
-          .eq("user_id", user.id)
-          .in("character_id", allCharacterIds)
-          .order("created_at", { ascending: false })
-      : { data: [] };
+  const { data: imageRowsRaw } = await supabase
+    .from("character_images")
+    .select(
+      "character_id, storage_bucket, storage_path, public_url, is_primary, image_type, created_at",
+    )
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false });
 
   const imageRows = (imageRowsRaw ?? []) as ImageRow[];
+  const latestImageActivityByCharacterId = new Map<string, string | null>();
+  for (const row of imageRows) {
+    if (!row.character_id || latestImageActivityByCharacterId.has(row.character_id)) continue;
+    latestImageActivityByCharacterId.set(row.character_id, row.created_at ?? null);
+  }
+
+  const customIds = Array.from(
+    new Set([
+      ...latestCustomConversationById.keys(),
+      ...latestCustomStudioSessionById.keys(),
+      ...Array.from(latestImageActivityByCharacterId.keys()).filter(
+        (characterId) => !builtInCharacterMap.has(characterId),
+      ),
+    ]),
+  );
+
+  const { data: customRowsRaw, error: customError } =
+    customIds.length > 0
+      ? await supabase
+          .from("custom_characters")
+          .select("id, slug, name, headline, payload, primary_image_url, updated_at, user_id")
+          .in("id", customIds)
+      : { data: [], error: null };
+
+  if (customError) {
+    throw new Error(customError.message);
+  }
+
+  const customRows = (customRowsRaw ?? []) as CustomCharacterRow[];
+  const builtInSlugs = Array.from(
+    new Set([
+      ...latestBuiltInBySlug.keys(),
+      ...latestBuiltInStudioSessionBySlug.keys(),
+      ...Array.from(latestImageActivityByCharacterId.keys()).filter((characterId) =>
+        builtInCharacterMap.has(characterId),
+      ),
+    ]),
+  ).filter((slug) => builtInCharacterMap.get(slug)?.adminVisibility.showInPhotoStudio);
+
+  const allCharacterIds = [...customRows.map((row) => row.id), ...builtInSlugs];
+  const relevantImageRows = imageRows.filter(
+    (row) => Boolean(row.character_id) && allCharacterIds.includes(String(row.character_id)),
+  );
+
   const imageMap = await resolveCharacterImageMap({
-    rows: imageRows,
+    rows: relevantImageRows,
     signUrl,
     fallbackByCharacterId: new Map([
       ...customRows.map((row) => [row.id, row.primary_image_url ?? null] as const),
@@ -237,7 +360,7 @@ export default async function PhotoStudioHomePage() {
     ]),
   });
 
-  const photoCounts = imageRows.reduce((map, row) => {
+  const photoCounts = relevantImageRows.reduce((map, row) => {
     if (!row.character_id) return map;
     map.set(row.character_id, (map.get(row.character_id) ?? 0) + 1);
     return map;
@@ -260,7 +383,12 @@ export default async function PhotoStudioHomePage() {
         imageUrl: imageMap.get(row.id) ?? null,
         href: `/photo-studio/custom/${row.slug}`,
         source: row.user_id === user.id ? "my_character" : "community",
-        updatedAt: latestCustomConversationById.get(row.id) ?? row.updated_at ?? null,
+        updatedAt:
+          latestImageActivityByCharacterId.get(row.id) ??
+          latestCustomStudioSessionById.get(row.id) ??
+          latestCustomConversationById.get(row.id) ??
+          row.updated_at ??
+          null,
         photoCount: photoCounts.get(row.id) ?? 0,
       };
     })
@@ -281,7 +409,11 @@ export default async function PhotoStudioHomePage() {
         imageUrl: imageMap.get(slug) ?? character.image,
         href: `/photo-studio/built-in/${slug}`,
         source: "professional" as const,
-        updatedAt: conversation.updated_at,
+        updatedAt:
+          latestImageActivityByCharacterId.get(slug) ??
+          latestBuiltInStudioSessionBySlug.get(slug) ??
+          conversation?.updated_at ??
+          null,
         photoCount: photoCounts.get(slug) ?? 0,
       };
     })
@@ -309,6 +441,9 @@ export default async function PhotoStudioHomePage() {
               <p className="mt-3 max-w-3xl text-sm leading-7 text-white/60 md:text-base">
                 Only characters with a started chat appear here. Pick the one you want, then build a new photo by choosing an outfit, pose, and background while the same face and body stay locked.
               </p>
+              <p className="mt-3 max-w-3xl text-sm leading-7 text-cyan-100/72">
+                The first generation stays free. Rerolls and variations spend tokens from your monthly plan balance.
+              </p>
             </div>
 
             <div className="rounded-[28px] border border-white/10 bg-black/20 p-6 backdrop-blur">
@@ -318,6 +453,7 @@ export default async function PhotoStudioHomePage() {
               <div className="mt-4 space-y-3 text-sm leading-7 text-white/68">
                 <p>Photo Studio now focuses on safe lifestyle and fashion image generation.</p>
                 <p>Each shot is built from outfit, pose, and background selections.</p>
+                <p>The first output is free, while rerolls explain when and why a token is spent.</p>
                 <p>Adult Photos stay visible in the character studio as a disabled coming-soon area.</p>
                 <p>Every saved image lands inside the same character archive in Collection.</p>
               </div>
@@ -355,7 +491,7 @@ export default async function PhotoStudioHomePage() {
           </div>
 
           {allCards.length > 0 ? (
-            <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="mt-8 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
               {allCards.map((item) => (
                 <StudioCharacterCard key={item.id} item={item} />
               ))}

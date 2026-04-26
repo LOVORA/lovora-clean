@@ -490,7 +490,7 @@ function clean(value?: string | null): string {
   return (value ?? "").trim();
 }
 
-function makePublicShareId(): string {
+export function makePublicShareId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID().replace(/-/g, "").slice(0, 20);
   }
@@ -1017,6 +1017,11 @@ function buildEngineSystemPrompt(
     conflictBehavior: selectionCompiler.openingSignals.conflictBehavior,
     affectionStyle: selectionCompiler.openingSignals.affectionStyle,
     paceOfWarmth: selectionCompiler.openingSignals.paceOfWarmth,
+    eroticCadence: selectionCompiler.openingSignals.eroticCadence,
+    restraintStyle: selectionCompiler.openingSignals.restraintStyle,
+    pursuitStyle: selectionCompiler.openingSignals.pursuitStyle,
+    permissionRhythm: selectionCompiler.openingSignals.permissionRhythm,
+    appetiteExpression: selectionCompiler.openingSignals.appetiteExpression,
   });
   const lines = [
     `You are fully inhabiting the fictional roleplay character "${clean(form.name) || "This character"}".`,
@@ -1344,6 +1349,11 @@ export function buildCharacterDraftFromStudio(
     conflictBehavior: selectionCompiler.openingSignals.conflictBehavior,
     affectionStyle: selectionCompiler.openingSignals.affectionStyle,
     paceOfWarmth: selectionCompiler.openingSignals.paceOfWarmth,
+    eroticCadence: selectionCompiler.openingSignals.eroticCadence,
+    restraintStyle: selectionCompiler.openingSignals.restraintStyle,
+    pursuitStyle: selectionCompiler.openingSignals.pursuitStyle,
+    permissionRhythm: selectionCompiler.openingSignals.permissionRhythm,
+    appetiteExpression: selectionCompiler.openingSignals.appetiteExpression,
   });
   const publicShareId = existingPublicShareId || makePublicShareId();
   const scores = buildScores(form);

@@ -33,7 +33,7 @@ export function getMonetizationValuePillars(): MonetizationValuePillar[] {
 export function getCurrentPlanNarrative(planId: PlanId): string {
   switch (planId) {
     case "free":
-      return "You are on the starter access layer with a limited chat cap and the clearest entry into Lovora.";
+      return "You are on the starter access layer with limited chat and professional/community-only access.";
     case "plus":
       return "You already sit on the balanced premium tier with unlimited chat and the most mainstream upgrade path.";
     case "pro":

@@ -34,6 +34,9 @@ export type GenerateImageRouteBody = {
   referenceStrategy?: ImageReferenceStrategy;
   moderation?: Partial<ImageModerationSnapshot>;
   previewOnly?: boolean;
+  persistPreviewSelection?: boolean;
+  consumeTokens?: boolean;
+  tokenChargeType?: "character_preview_reroll" | "studio_generate" | "photo_reroll";
 };
 
 export type GenerateImageRouteSuccess = {

@@ -1,12 +1,19 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import CharacterListGrid from "@/components/characters/character-list-grid";
+import MyCharactersBrowser from "@/components/characters/my-characters-browser";
 import { mapCharacterListItemsToCardViews } from "@/lib/character-builder/list-item-mappers";
+import { getCustomCharacterVisibility } from "@/lib/character-admin";
+import {
+  getCharacterTargetKey,
+  getFavoriteCountMaps,
+  listUserFavoriteKeySet,
+} from "@/lib/engagement";
 import {
   createSupabaseStorageSigner,
   resolveCharacterImageMap,
 } from "@/lib/character-image-assets";
 import { getCharacterBySlug } from "@/lib/characters";
+import { resolvePlanId } from "@/lib/monetization";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +52,19 @@ type CharacterImageRow = {
   created_at?: string | null;
 };
 
+type UserCollectionRow = {
+  id: string;
+  name: string;
+  created_at: string;
+};
+
+type UserCollectionItemRow = {
+  collection_id: string;
+  source: "professional" | "community" | "custom";
+  built_in_character_slug: string | null;
+  custom_character_id: string | null;
+};
+
 function readIdentityField(payload: Record<string, unknown> | null, key: string) {
   if (!payload || typeof payload !== "object") return "";
 
@@ -76,6 +96,9 @@ export default async function MyCharactersPage() {
   if (!user) {
     redirect("/login?next=/my-characters");
   }
+
+  const planId = resolvePlanId(user);
+  const isFreePlan = planId === "free";
 
   const { data: ownedRowsRaw, error: ownedError } = await supabase
     .from("custom_characters")
@@ -178,6 +201,41 @@ export default async function MyCharactersPage() {
       ...builtInSlugs.map((slug) => [slug, getCharacterBySlug(slug)?.image ?? null] as const),
     ]),
   });
+  const favoriteKeySet = await listUserFavoriteKeySet({
+    client: supabase as never,
+    userId: user.id,
+  }).catch(() => new Set<string>());
+  const { builtInCounts, customCounts } = await getFavoriteCountMaps({
+    client: supabase as never,
+    builtInSlugs,
+    customCharacterIds: [...ownedRows.map((row) => row.id), ...externalCustomRows.map((row) => row.id)],
+  });
+
+  const { data: collectionsRaw } = await supabase
+    .from("user_collections")
+    .select("id, name, created_at")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false });
+
+  const { data: collectionItemsRaw } = await supabase
+    .from("user_collection_items")
+    .select("collection_id, source, built_in_character_slug, custom_character_id")
+    .eq("user_id", user.id);
+
+  const collections = (collectionsRaw ?? []) as UserCollectionRow[];
+  const collectionItems = (collectionItemsRaw ?? []) as UserCollectionItemRow[];
+  const collectionKeyMap = new Map<string, string[]>();
+
+  for (const item of collectionItems) {
+    const key =
+      item.source === "professional"
+        ? `professional:${item.built_in_character_slug ?? ""}`
+        : `${item.source}:${item.custom_character_id ?? ""}`;
+    if (!collectionKeyMap.has(key)) {
+      collectionKeyMap.set(key, []);
+    }
+    collectionKeyMap.get(key)?.push(item.collection_id);
+  }
 
   const ownedItems = ownedRows.map((row) => ({
     id: row.id,
@@ -196,12 +254,32 @@ export default async function MyCharactersPage() {
       "Your saved custom character, ready to reopen.",
     ),
     source: "custom" as const,
+    visibility: row.payload?.visibility === "public" ? "public" : "private",
     chatHref: `/chat/custom/${row.slug}`,
     updatedAt: row.updated_at ?? null,
     exposeLegacyState: true,
+    isFreeLocked: isFreePlan,
+    collectionIds:
+      collectionKeyMap.get(`custom:${row.id}`) ??
+      collectionKeyMap.get(`community:${row.id}`) ??
+      [],
+    initialFavorited: favoriteKeySet.has(
+      getCharacterTargetKey({
+        source: "custom",
+        customCharacterId: row.id,
+      }),
+    ),
+    favoriteCount: customCounts.get(row.id) ?? 0,
   }));
 
   const externalCustomItems = externalCustomRows.map((row) => ({
+    isFreeLocked: isFreePlan
+      ? !getCustomCharacterVisibility(row.payload).showInCommunityList
+      : false,
+    collectionIds:
+      collectionKeyMap.get(`custom:${row.id}`) ??
+      collectionKeyMap.get(`community:${row.id}`) ??
+      [],
     id: row.id,
     slug: row.slug,
     name: row.name,
@@ -218,9 +296,17 @@ export default async function MyCharactersPage() {
       "A saved community character kept on your account.",
     ),
     source: "community" as const,
+    visibility: "public" as const,
     chatHref: `/chat/custom/${row.slug}`,
     updatedAt: externalConversationMap.get(row.id) ?? row.updated_at ?? null,
     exposeLegacyState: false,
+    initialFavorited: favoriteKeySet.has(
+      getCharacterTargetKey({
+        source: "community",
+        customCharacterId: row.id,
+      }),
+    ),
+    favoriteCount: customCounts.get(row.id) ?? 0,
   }));
 
   const builtInItems = builtInSlugs.map((slug) => {
@@ -243,8 +329,18 @@ export default async function MyCharactersPage() {
         "A professional character saved through your chats.",
       ),
       source: "professional" as const,
+      visibility: "private" as const,
       chatHref: `/chat/${slug}`,
       updatedAt: conversation?.updated_at ?? null,
+      isFreeLocked: false,
+      collectionIds: collectionKeyMap.get(`professional:${slug}`) ?? [],
+      initialFavorited: favoriteKeySet.has(
+        getCharacterTargetKey({
+          source: "professional",
+          builtInCharacterSlug: slug,
+        }),
+      ),
+      favoriteCount: builtInCounts.get(slug) ?? 0,
     };
   });
 
@@ -297,11 +393,10 @@ export default async function MyCharactersPage() {
           </section>
         </div>
 
-        <CharacterListGrid
+        <MyCharactersBrowser
           items={items}
-          emptyTitle="No characters yet"
-          emptyDescription="Create a character or start a chat and it will appear here."
-          showAccountActions
+          collections={collections}
+          collectionItems={collectionItems}
         />
       </div>
     </main>

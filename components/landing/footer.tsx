@@ -1,4 +1,5 @@
 import Link from "next/link";
+import LovoraLogo from "@/components/brand/lovora-logo";
 
 const productLinks = [
   { href: "/", label: "Home" },
@@ -6,31 +7,34 @@ const productLinks = [
   { href: "/community", label: "Community" },
   { href: "/create-character", label: "Create" },
   { href: "/my-characters", label: "My Characters" },
+  { href: "/policies", label: "Policies" },
+];
+
+const trustLinks = [
+  { href: "/privacy", label: "Privacy" },
+  { href: "/terms", label: "Terms" },
+  { href: "/billing", label: "Billing" },
+  { href: "/contact", label: "Contact" },
+  { href: "/about", label: "About" },
+  { href: "/policies", label: "Policies" },
 ];
 
 export default function Footer() {
   return (
     <footer className="border-t border-white/10 bg-[#08080e]">
       <div className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
-        <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr]">
+        <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr]">
           <div className="max-w-2xl">
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/20 via-pink-500/10 to-white/5 text-lg font-semibold text-white shadow-[0_0_35px_rgba(217,70,239,0.16)]">
-                L
-              </div>
-
-              <div>
-                <div className="text-base font-semibold text-white">Lovora</div>
-                <div className="text-xs text-white/45">
-                  Character chat that feels more real
-                </div>
-              </div>
-            </div>
+            <LovoraLogo
+              className="mb-4 gap-0"
+              imageClassName="h-14 w-[190px]"
+              subtitle="Character chat that feels more real"
+            />
 
             <p className="text-sm leading-7 text-white/60 sm:text-base">
-              A more immersive character product built around better
-              conversations, stronger scenario design, and a cleaner
-              experience from discovery to chat.
+              An adults-only character platform focused on stronger roleplay,
+              better scenario design, and a more polished path from discovery
+              to chat.
             </p>
 
             <div className="mt-6 flex flex-wrap gap-2">
@@ -46,7 +50,7 @@ export default function Footer() {
             </div>
           </div>
 
-          <div className="grid gap-8 sm:grid-cols-2">
+          <div className="grid gap-8 sm:grid-cols-3">
             <div>
               <h3 className="mb-4 text-sm font-semibold uppercase tracking-[0.18em] text-white/40">
                 Product
@@ -97,24 +101,48 @@ export default function Footer() {
                 </Link>
               </div>
             </div>
+
+            <div>
+              <h3 className="mb-4 text-sm font-semibold uppercase tracking-[0.18em] text-white/40">
+                Trust
+              </h3>
+
+              <div className="flex flex-col gap-3">
+                {trustLinks.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="text-sm text-white/65 transition hover:text-white"
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
         <div className="mt-10 flex flex-col gap-3 border-t border-white/10 pt-6 text-sm text-white/45 sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 Lovora. All rights reserved.</p>
+          <p>© 2026 Lovora. Adults-only beta product.</p>
 
           <div className="flex flex-wrap items-center gap-4">
             <Link href="/" className="transition hover:text-white">
               Home
             </Link>
-            <Link href="/characters" className="transition hover:text-white">
-              Professional
+            <Link href="/privacy" className="transition hover:text-white">
+              Privacy
             </Link>
-            <Link href="/community" className="transition hover:text-white">
-              Community
+            <Link href="/terms" className="transition hover:text-white">
+              Terms
             </Link>
-            <Link href="/create-character" className="transition hover:text-white">
-              Create
+            <Link href="/billing" className="transition hover:text-white">
+              Billing
+            </Link>
+            <Link href="/contact" className="transition hover:text-white">
+              Contact
+            </Link>
+            <Link href="/policies" className="transition hover:text-white">
+              Policies
             </Link>
           </div>
         </div>

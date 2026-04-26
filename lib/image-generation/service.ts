@@ -53,6 +53,34 @@ function normalizeCandidate(candidate: GeneratedImageCandidate): GeneratedImageC
   };
 }
 
+function isGrokImagineRunwareModel(model?: string | null) {
+  return (model ?? "").trim().toLowerCase() === "xai:grok-imagine@image";
+}
+
+function resolveRunwareFallbackModel(preferredModel?: string | null) {
+  const candidates = [
+    process.env.RUNWARE_FALLBACK_MODEL,
+    process.env.RUNWARE_CREATE_AVATAR_MODEL,
+    process.env.RUNWARE_MODEL,
+    preferredModel,
+    "runware:101@1",
+  ];
+
+  for (const candidate of candidates) {
+    const model = candidate?.trim();
+    if (model && !isGrokImagineRunwareModel(model)) return model;
+  }
+
+  return "runware:101@1";
+}
+
+function withGrokFallbackNote(errorMessage?: string | null) {
+  const message = errorMessage?.trim();
+  return message
+    ? `Grok Imagine rejected this prompt, so the request retried on the fallback image model. Fallback result: ${message}`
+    : "Grok Imagine rejected this prompt and the fallback image model also failed.";
+}
+
 export function createInitialGenerationJobInput(
   input: InitialGenerationJobInput,
 ): InitialGenerationJobInput {
@@ -147,6 +175,7 @@ export async function generateInitialCharacterCandidatesWithService(
   args: InitialGenerationServiceArgs,
 ): Promise<InitialGenerationServiceResult> {
   try {
+    const requestedModel = args.model ?? null;
     const result = await generateInitialCharacterCandidates({
       provider: "runware",
       styleType: args.styleType,
@@ -154,8 +183,51 @@ export async function generateInitialCharacterCandidatesWithService(
       hiddenPromptInput: args.hiddenPromptInput,
       promptEngineOutput: args.promptEngineOutput,
       candidateCount: args.candidateCount,
-      model: args.model ?? null,
+      model: requestedModel,
     });
+
+    if (!result.ok && isGrokImagineRunwareModel(requestedModel)) {
+      const fallbackModel = resolveRunwareFallbackModel(requestedModel);
+      const fallbackResult = await generateInitialCharacterCandidates({
+        provider: "runware",
+        styleType: args.styleType,
+        builderMode: args.builderMode,
+        hiddenPromptInput: args.hiddenPromptInput,
+        promptEngineOutput: args.promptEngineOutput,
+        candidateCount: args.candidateCount,
+        model: fallbackModel,
+      });
+
+      if (fallbackResult.ok) {
+        return {
+          ok: true,
+          provider: args.provider,
+          kind: "initial",
+          externalJobId: null,
+          candidates: fallbackResult.candidates.map(
+            (candidate) =>
+              normalizeCandidate({
+                tempId: candidate.tempId,
+                imageUrl: candidate.imageUrl,
+                width: candidate.width ?? null,
+                height: candidate.height ?? null,
+                seed: candidate.seed ?? null,
+                model: candidate.model ?? fallbackModel,
+                prompt: candidate.prompt ?? null,
+                negativePrompt: candidate.negativePrompt ?? null,
+              }),
+          ),
+        };
+      }
+
+      return {
+        ok: false,
+        provider: args.provider,
+        kind: "initial",
+        errorCode: fallbackResult.errorCode,
+        errorMessage: withGrokFallbackNote(fallbackResult.errorMessage),
+      };
+    }
 
     if (!result.ok) {
       return {
@@ -228,7 +300,8 @@ export async function generateVariationCandidatesWithService(args: {
   outputType?: "portrait" | "upper_body" | "selfie" | "full_body" | null;
 }): Promise<InitialGenerationServiceResult> {
   try {
-    return await generateCharacterVariationCandidates({
+    const requestedModel = args.model ?? null;
+    const result = await generateCharacterVariationCandidates({
       provider: "runware",
       characterId: args.characterId,
       styleType: args.styleType,
@@ -240,11 +313,44 @@ export async function generateVariationCandidatesWithService(args: {
       consistencyStrength: args.consistencyStrength ?? "strict",
       consistencyMode: "reference_guided",
       baseSeed: args.baseSeed ?? null,
-      model: args.model ?? null,
+      model: requestedModel,
       referenceImageUrls: args.referenceImageUrls ?? null,
       candidateCount: args.candidateCount ?? null,
       outputType: args.outputType ?? null,
     });
+
+    if (!result.ok && isGrokImagineRunwareModel(requestedModel)) {
+      const fallbackModel = resolveRunwareFallbackModel(requestedModel);
+      const fallbackResult = await generateCharacterVariationCandidates({
+        provider: "runware",
+        characterId: args.characterId,
+        styleType: args.styleType,
+        basePrompt: args.basePrompt,
+        negativePrompt: args.negativePrompt,
+        primaryReferenceImageUrl: args.primaryReferenceImageUrl,
+        variationPromptDelta: args.variationPromptDelta,
+        variationLockContract: args.variationLockContract ?? null,
+        consistencyStrength: args.consistencyStrength ?? "strict",
+        consistencyMode: "reference_guided",
+        baseSeed: args.baseSeed ?? null,
+        model: fallbackModel,
+        referenceImageUrls: args.referenceImageUrls ?? null,
+        candidateCount: args.candidateCount ?? null,
+        outputType: args.outputType ?? null,
+      });
+
+      if (fallbackResult.ok) return fallbackResult;
+
+      return {
+        ok: false,
+        provider: args.provider,
+        kind: "variation",
+        errorCode: fallbackResult.errorCode,
+        errorMessage: withGrokFallbackNote(fallbackResult.errorMessage),
+      };
+    }
+
+    return result;
   } catch (error) {
     return {
       ok: false,

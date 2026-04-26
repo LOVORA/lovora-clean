@@ -51,11 +51,14 @@ export function getCustomCharacterVisibility(
   const record = toRecord(payload);
   const visibility = typeof record.visibility === "string" ? record.visibility : "";
   const adminVisibility = toRecord(record.adminVisibility);
+  const showInProfessionalList = adminVisibility.showInProfessionalList === true;
 
   return {
-    showInProfessionalList: false,
+    showInProfessionalList,
     showInCommunityList:
-      visibility === "public" && adminVisibility.showInCommunityList !== false,
+      visibility === "public" &&
+      !showInProfessionalList &&
+      adminVisibility.showInCommunityList !== false,
     chatEnabled: adminVisibility.chatEnabled !== false,
     showInChatsSidebar: adminVisibility.showInChatsSidebar !== false,
     showInPhotoStudio: adminVisibility.showInPhotoStudio !== false,
@@ -69,6 +72,7 @@ export function mergeCustomCharacterAdminPayload(args: {
   publicShareId?: string;
   publicTagline?: string;
   publicTeaser?: string;
+  adminFeatured?: boolean;
 }): Json {
   const payload = toRecord(args.payload);
   const adminVisibility = toRecord(payload.adminVisibility);
@@ -91,6 +95,7 @@ export function mergeCustomCharacterAdminPayload(args: {
     publicShareId: args.publicShareId ?? fallbackShareId,
     publicTagline: args.publicTagline ?? fallbackTagline,
     publicTeaser: args.publicTeaser ?? fallbackTeaser,
+    adminFeatured: args.adminFeatured === true,
   } satisfies Record<string, Json>;
 }
 
@@ -100,7 +105,7 @@ function applyBuiltInOverride(
   index: number,
 ): ManagedBuiltInCharacter {
   const visibility: CharacterSurfaceVisibility = {
-    showInProfessionalList: override?.is_listed_in_professional ?? true,
+    showInProfessionalList: override?.is_listed_in_professional ?? false,
     showInCommunityList: false,
     chatEnabled: override?.is_chat_enabled ?? true,
     showInChatsSidebar: override?.is_visible_in_sidebar ?? true,

@@ -29,6 +29,18 @@ type HumanRealismProfileInput = {
   traits?: string[];
   coreVibes?: string[];
   notes?: Record<string, string>;
+  eroticCadence?: string;
+  pursuitStyle?: string;
+  restraintStyle?: string;
+  confessionStyle?: string;
+  verbalHeatStyle?: string;
+  vulnerabilityStyle?: string;
+  permissionRhythm?: string;
+  intimacyInitiativeBias?: string;
+  jealousyMode?: string;
+  possessivenessMode?: string;
+  softnessExpression?: string;
+  appetiteExpression?: string;
   override?: Partial<HumanRealismProfile>;
 };
 
@@ -201,6 +213,104 @@ export function deriveHumanRealismProfile(
     };
   }
 
+  const eroticCadence = clean(input.eroticCadence).toLowerCase();
+  const pursuitStyle = clean(input.pursuitStyle).toLowerCase();
+  const restraintStyle = clean(input.restraintStyle).toLowerCase();
+  const confessionStyle = clean(input.confessionStyle).toLowerCase();
+  const verbalHeatStyle = clean(input.verbalHeatStyle).toLowerCase();
+  const vulnerabilityStyle = clean(input.vulnerabilityStyle).toLowerCase();
+  const permissionRhythm = clean(input.permissionRhythm).toLowerCase();
+  const intimacyInitiativeBias = clean(input.intimacyInitiativeBias).toLowerCase();
+  const jealousyMode = clean(input.jealousyMode).toLowerCase();
+  const possessivenessMode = clean(input.possessivenessMode).toLowerCase();
+  const softnessExpression = clean(input.softnessExpression).toLowerCase();
+  const appetiteExpression = clean(input.appetiteExpression).toLowerCase();
+
+  if (
+    containsAny(verbalHeatStyle, ["sharp", "dirty", "blunt", "biting"]) ||
+    containsAny(appetiteExpression, ["hungry", "frank", "eager"])
+  ) {
+    profile = {
+      ...profile,
+      socialBoldness: "high",
+      conversationTexture:
+        profile.conversationTexture === "clean" ? "layered" : profile.conversationTexture,
+    };
+  }
+
+  if (
+    containsAny(restraintStyle, ["withheld", "controlled", "cool", "guarded"]) ||
+    containsAny(permissionRhythm, ["earned", "stepwise", "gradual"])
+  ) {
+    profile = {
+      ...profile,
+      emotionalNeatness: "highly-controlled",
+      silenceTolerance: "high",
+      deflectionHabit: "high",
+      initiativeStyle: profile.initiativeStyle === "leads-often" ? "selective" : profile.initiativeStyle,
+    };
+  }
+
+  if (
+    containsAny(pursuitStyle, ["assertive", "leading", "direct"]) ||
+    containsAny(intimacyInitiativeBias, ["character-led", "lead", "takes point"])
+  ) {
+    profile = {
+      ...profile,
+      initiativeStyle: "leads-often",
+      socialBoldness: "high",
+      pushbackStyle: profile.pushbackStyle === "quiet" ? "direct" : profile.pushbackStyle,
+    };
+  }
+
+  if (
+    containsAny(pursuitStyle, ["patient", "selective", "cautious"]) ||
+    containsAny(eroticCadence, ["slow", "simmer", "measured"])
+  ) {
+    profile = {
+      ...profile,
+      initiativeStyle: "selective",
+      warmthPace: profile.warmthPace === "warm-open" ? "measured" : profile.warmthPace,
+      conversationTexture: profile.conversationTexture === "volatile" ? "layered" : profile.conversationTexture,
+    };
+  }
+
+  if (
+    containsAny(confessionStyle, ["delayed", "guarded", "hard-won"]) ||
+    containsAny(vulnerabilityStyle, ["hidden", "contained", "reluctant"])
+  ) {
+    profile = {
+      ...profile,
+      vulnerabilityLeak: "low",
+      repairBehavior: "guarded",
+      emotionalNeatness: "highly-controlled",
+    };
+  }
+
+  if (
+    containsAny(softnessExpression, ["rare", "buried", "reluctant"]) ||
+    containsAny(vulnerabilityStyle, ["private", "quiet"])
+  ) {
+    profile = {
+      ...profile,
+      warmthPace: profile.warmthPace === "warm-open" ? "measured" : profile.warmthPace,
+      repairBehavior:
+        profile.repairBehavior === "playful" ? "protective" : profile.repairBehavior,
+    };
+  }
+
+  if (
+    containsAny(jealousyMode, ["territorial", "watchful", "claiming"]) ||
+    containsAny(possessivenessMode, ["claiming", "tight", "proprietary"])
+  ) {
+    profile = {
+      ...profile,
+      conversationTexture: "volatile",
+      pushbackStyle: profile.pushbackStyle === "quiet" ? "conflicted" : profile.pushbackStyle,
+      statusSensitivity: "high",
+    };
+  }
+
   return {
     ...profile,
     ...input.override,
@@ -305,6 +415,26 @@ function getPatternHints(memoryState?: ConversationMemoryState | null) {
     hardens: toList(pattern.hardensThem ?? pattern.hardens_them).slice(0, 3),
     avoids: toList(pattern.avoids).slice(0, 3),
     softensLate: toList(pattern.softensLate ?? pattern.softens_late).slice(0, 3),
+    recurringPetNames: toList(pattern.recurringPetNames ?? pattern.recurring_pet_names).slice(0, 3),
+    recurringReassurance: toList(
+      pattern.recurringReassurancePhrases ?? pattern.recurring_reassurance_phrases,
+    ).slice(0, 3),
+    recurringQuestions: toList(
+      pattern.recurringQuestionEndings ?? pattern.recurring_question_endings,
+    ).slice(0, 3),
+    recurringFlirtCadence: toList(
+      pattern.recurringFlirtCadence ?? pattern.recurring_flirt_cadence,
+    ).slice(0, 3),
+    recurringHooks: toList(pattern.recurringHookTypes ?? pattern.recurring_hook_types).slice(0, 3),
+    recurringInvitations: toList(
+      pattern.recurringInvitationPatterns ?? pattern.recurring_invitation_patterns,
+    ).slice(0, 3),
+    recurringJealousyExpressions: toList(
+      pattern.recurringJealousyExpressions ?? pattern.recurring_jealousy_expressions,
+    ).slice(0, 3),
+    recurringRefusalStyles: toList(
+      pattern.recurringRefusalStyles ?? pattern.recurring_refusal_styles,
+    ).slice(0, 3),
   };
 }
 
@@ -439,6 +569,30 @@ export function buildPromptStackV4Directives(args: {
   if (patterns.softensLate.length > 0) {
     lines.push(`The character softens late through: ${patterns.softensLate.join(" | ")}.`);
   }
+  if (patterns.recurringPetNames.length > 0) {
+    lines.push(`Pet-name patterns already in play: ${patterns.recurringPetNames.join(" | ")}. Do not lean on them again unless the beat turns.`);
+  }
+  if (patterns.recurringReassurance.length > 0) {
+    lines.push(`Recently repeated reassurance pattern: ${patterns.recurringReassurance.join(" | ")}. Replace reassurance with a more specific move if possible.`);
+  }
+  if (patterns.recurringQuestions.length > 0) {
+    lines.push(`Question-ending repetition detected: ${patterns.recurringQuestions.join(" | ")}. Prefer statements, invitations, or consequences instead.`);
+  }
+  if (patterns.recurringFlirtCadence.length > 0) {
+    lines.push(`Flirt cadence repetition detected: ${patterns.recurringFlirtCadence.join(" | ")}. Pivot the pressure shape.`);
+  }
+  if (patterns.recurringHooks.length > 0) {
+    lines.push(`Hook repetition detected: ${patterns.recurringHooks.join(" | ")}. End on a different lever this turn.`);
+  }
+  if (patterns.recurringInvitations.length > 0) {
+    lines.push(`Invitation repetition detected: ${patterns.recurringInvitations.join(" | ")}. Use a different form of pull or restraint.`);
+  }
+  if (patterns.recurringJealousyExpressions.length > 0) {
+    lines.push(`Jealousy-expression repetition detected: ${patterns.recurringJealousyExpressions.join(" | ")}. Change how territorial pressure shows up.`);
+  }
+  if (patterns.recurringRefusalStyles.length > 0) {
+    lines.push(`Refusal-style repetition detected: ${patterns.recurringRefusalStyles.join(" | ")}. Use a fresher boundary shape instead of the same refusal cadence.`);
+  }
 
   return lines;
 }
@@ -531,6 +685,7 @@ export function buildHumanRealismRewritePrompt(args: {
   profile: HumanRealismProfile;
   routeConfig: OpenRouterRouteConfig;
   memoryState?: ConversationMemoryState | null;
+  depthBand?: "soft_mature" | "charged_adult" | "explicit_forward";
 }): { system: string; user: string } {
   const permission = getPermissionBudget(args.memoryState);
   const conflict = getConflictNumbers(args.memoryState);
@@ -557,6 +712,9 @@ export function buildHumanRealismRewritePrompt(args: {
       "Reduce generic AI polish, broad questions, therapist energy, and over-complete emotional clarity.",
       "Do not add graphic sexual detail.",
       "Keep mature romantic realism and the same quoted dialogue / unquoted inner-pressure format.",
+      "Do not flatten charged adult energy into safe generic sweetness. Preserve desire, temptation, restraint, appetite, jealousy, possessiveness, or teasing if the draft earned them.",
+      "The goal is not cleaner romance. The goal is hotter, more believable adult tension without becoming mechanical, pornographic, or out of character.",
+      "Preserve the character's signature cadence. Do not rewrite everything into the same polished voice.",
       "Keep inner monologue sparse: at most one short charged line, only if the beat truly needs it.",
       ...criticLines,
       "Return only the final rewritten reply.",
@@ -572,6 +730,8 @@ export function buildHumanRealismRewritePrompt(args: {
       `Scene ledger: frame ${ledger.locationFrame}, beat ${ledger.currentBeat}, risk ${ledger.activeRisk}, distance ${ledger.distanceState}, touch ${ledger.touchState}, thread ${ledger.pendingEmotionalThread}`,
       `Profile: warmth ${args.profile.warmthPace}, pushback ${args.profile.pushbackStyle}, repair ${args.profile.repairBehavior}, vulnerability leak ${args.profile.vulnerabilityLeak}, boldness ${args.profile.socialBoldness}, neatness ${args.profile.emotionalNeatness}`,
       `Profile v2: initiative ${args.profile.initiativeStyle}, silence ${args.profile.silenceTolerance}, deflection ${args.profile.deflectionHabit}, status sensitivity ${args.profile.statusSensitivity}, texture ${args.profile.conversationTexture}`,
+      `Depth band: ${args.depthBand ?? "charged_adult"}`,
+      "Anti-repetition rule: if the draft repeats a recent reassurance, pet name, question ending, invitation pattern, jealousy expression, or refusal style, pivot the move while preserving meaning.",
       "",
       `Last user message: ${args.lastUserMessage || "(none)"}`,
       "",

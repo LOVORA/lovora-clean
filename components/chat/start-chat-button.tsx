@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useToast } from "@/components/ui/toast-provider";
+import { logger } from "@/lib/logger";
 import { supabase } from "../../lib/supabase";
 
 type StartChatButtonProps = {
@@ -15,6 +17,7 @@ export default function StartChatButton({
   characterName,
 }: StartChatButtonProps) {
   const router = useRouter();
+  const { pushToast } = useToast();
   const [loading, setLoading] = useState(false);
 
   async function handleStartChat() {
@@ -49,8 +52,14 @@ export default function StartChatButton({
 
       router.push(`/chat/${characterSlug}`);
     } catch (error) {
-      console.error(error);
-      alert("Could not open this chat.");
+      logger.error("START_CHAT_BUTTON_FAILED", {
+        characterSlug,
+        error,
+      });
+      pushToast({
+        tone: "error",
+        message: "Could not open this chat right now. Please try again.",
+      });
     } finally {
       setLoading(false);
     }

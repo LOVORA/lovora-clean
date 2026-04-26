@@ -17,6 +17,14 @@ const contentSecurityPolicy = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "im.runware.ai",
+      },
+    ],
+  },
   async headers() {
     if (!isProduction) {
       return [];

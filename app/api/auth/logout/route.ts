@@ -1,5 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { apiError, apiOk } from "@/lib/api-response";
+import { trackServerEvent } from "@/lib/analytics";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -31,9 +34,13 @@ export async function POST(request: NextRequest) {
       },
     );
 
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
     await supabase.auth.signOut();
 
-    const response = NextResponse.json({ ok: true });
+    const response = apiOk();
 
     for (const cookie of pendingCookies) {
       response.cookies.set({
@@ -43,13 +50,22 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    await trackServerEvent({
+      eventName: "logout",
+      userId: user?.id ?? null,
+      pagePath: "/logout",
+      planId: typeof user?.user_metadata?.subscription_plan === "string"
+        ? user.user_metadata.subscription_plan
+        : null,
+    });
+
     return response;
   } catch (error) {
-    console.error("LOGOUT_ROUTE_ERROR", error);
-
-    return NextResponse.json(
-      { ok: false, error: "Failed to sign out." },
-      { status: 500 },
-    );
+    logger.error("LOGOUT_ROUTE_ERROR", error);
+    return apiError({
+      status: 500,
+      error: "Failed to sign out.",
+      errorCode: "AUTH_LOGOUT_FAILED",
+    });
   }
 }

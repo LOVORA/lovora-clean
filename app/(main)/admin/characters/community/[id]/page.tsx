@@ -39,8 +39,8 @@ export default async function AdminCommunityCharacterPage({ params }: PageProps)
                 {character.name}
               </h1>
               <p className="mt-3 max-w-3xl text-sm leading-7 text-white/62">
-                Control public visibility, sidebar presence, Photo Studio access,
-                and the visible copy for this community character.
+                Control public visibility, professional surfacing, sidebar presence,
+                Photo Studio access, and the visible copy for this community character.
               </p>
             </div>
             <Link
@@ -59,6 +59,11 @@ export default async function AdminCommunityCharacterPage({ params }: PageProps)
                 ? "chat enabled"
                 : "chat disabled"}
             </span>
+            {getCustomCharacterVisibility(character.payload).showInProfessionalList ? (
+              <span className="rounded-full border border-fuchsia-400/20 bg-fuchsia-400/10 px-3 py-2 text-fuchsia-100">
+                featured in professional
+              </span>
+            ) : null}
           </div>
         </section>
 

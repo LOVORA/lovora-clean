@@ -2,21 +2,24 @@ import Link from "next/link";
 import AdminNav from "@/components/admin/admin-nav";
 import { requireAdminPageAccess } from "@/lib/admin-auth";
 import {
+  getCustomCharacterVisibility,
   listAdminCommunityCharacters,
-  listManagedBuiltInCharacters,
   toRecord,
 } from "@/lib/character-admin";
 
 export default async function AdminOverviewPage() {
   const { supabase, user } = await requireAdminPageAccess();
-  const [professionalCharacters, communityCharacters] = await Promise.all([
-    listManagedBuiltInCharacters(supabase as never),
-    listAdminCommunityCharacters(supabase as never, 120),
-  ]);
+  const communityCharacters = await listAdminCommunityCharacters(supabase as never, 120);
+  const professionalCharacters = communityCharacters.filter((item) =>
+    getCustomCharacterVisibility(item.payload).showInProfessionalList,
+  );
 
   const publicCommunityCount = communityCharacters.filter((item) => {
     const payload = toRecord(item.payload);
-    return payload?.visibility === "public";
+    return (
+      payload?.visibility === "public" &&
+      getCustomCharacterVisibility(item.payload).showInCommunityList
+    );
   }).length;
 
   return (
@@ -48,17 +51,17 @@ export default async function AdminOverviewPage() {
           </div>
         </section>
 
-        <section className="mt-8 grid gap-6 lg:grid-cols-2">
-          <article className="rounded-[30px] border border-white/10 bg-white/[0.03] p-6">
+        <section className="mt-8 grid gap-6 lg:grid-cols-3">
+            <article className="rounded-[30px] border border-white/10 bg-white/[0.03] p-6">
             <div className="text-[11px] uppercase tracking-[0.2em] text-white/38">
               Professional
             </div>
             <h2 className="mt-3 text-2xl font-semibold text-white">
-              Built-in lineup controls
+              Professional lineup controls
             </h2>
             <p className="mt-3 text-sm leading-7 text-white/62">
-              Override role copy, card text, chat availability, sidebar presence,
-              and Photo Studio visibility without moving built-in characters out of code.
+              Pick which public custom characters should appear as Professional.
+              Once selected, they leave the Community feed automatically.
             </p>
             <Link
               href="/admin/characters"
@@ -85,6 +88,69 @@ export default async function AdminOverviewPage() {
             >
               Review community catalog
             </Link>
+          </article>
+
+          <article className="rounded-[30px] border border-white/10 bg-white/[0.03] p-6">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-white/38">
+              Subscriptions
+            </div>
+            <h2 className="mt-3 text-2xl font-semibold text-white">
+              Access code manager
+            </h2>
+            <p className="mt-3 text-sm leading-7 text-white/62">
+              Create one-time Subscribestar codes and monitor which accounts are
+              active during the beta window.
+            </p>
+            <Link
+              href="/admin/subscriptions"
+              className="mt-6 inline-flex rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
+            >
+              Open subscription codes
+            </Link>
+          </article>
+
+          <article className="rounded-[30px] border border-white/10 bg-white/[0.03] p-6">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-white/38">
+              Moderation
+            </div>
+            <h2 className="mt-3 text-2xl font-semibold text-white">
+              Reports and quick actions
+            </h2>
+            <p className="mt-3 text-sm leading-7 text-white/62">
+              Review incoming community reports, hide unsafe cards, unpublish content, or disable chat before public beta issues spread.
+            </p>
+            <Link
+              href="/admin/reports"
+              className="mt-6 inline-flex rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
+            >
+              Open reports
+            </Link>
+          </article>
+
+          <article className="rounded-[30px] border border-white/10 bg-white/[0.03] p-6">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-white/38">
+              Launch ops
+            </div>
+            <h2 className="mt-3 text-2xl font-semibold text-white">
+              System health and smoke pass
+            </h2>
+            <p className="mt-3 text-sm leading-7 text-white/62">
+              Check missing envs, storage reachability, auth admin access, and the manual beta smoke list before each public push.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link
+                href="/admin/system"
+                className="inline-flex rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
+              >
+                Open system
+              </Link>
+              <Link
+                href="/admin/checklist"
+                className="inline-flex rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
+              >
+                Open checklist
+              </Link>
+            </div>
           </article>
         </section>
       </div>

@@ -15,7 +15,12 @@ export type SceneMove =
   | "approach"
   | "hold_line"
   | "invite"
-  | "exit_pressure";
+  | "exit_pressure"
+  | "controlled_invite"
+  | "punish_distance"
+  | "territorial_softening"
+  | "near_confession"
+  | "intimate_redirect";
 
 type RealismLikeProfile = {
   initiativeStyle?: "leads-often" | "shared" | "selective";
@@ -38,6 +43,14 @@ function toRecord(value: unknown): Record<string, unknown> {
 
 function readNumber(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function toList(value: unknown) {
+  return Array.isArray(value)
+    ? value
+        .map((item) => clean(typeof item === "string" ? item : String(item)))
+        .filter(Boolean)
+    : [];
 }
 
 function defaultSceneLedger(): SceneLedgerState {
@@ -152,6 +165,22 @@ export function chooseSceneMove(args: {
     readNumber(relationship.scene_pressure) ??
     readNumber(toRecord(memoryState?.bondState).tension) ??
     0;
+  const pattern = toRecord(memoryState?.patternState);
+  const repeatedInvitations = toList(
+    pattern.recurringInvitationPatterns ?? pattern.recurring_invitation_patterns,
+  );
+  const repeatedJealousy = toList(
+    pattern.recurringJealousyExpressions ?? pattern.recurring_jealousy_expressions,
+  );
+  const repeatedRefusals = toList(
+    pattern.recurringRefusalStyles ?? pattern.recurring_refusal_styles,
+  );
+  const repeatedReassurance = toList(
+    pattern.recurringReassurancePhrases ?? pattern.recurring_reassurance_phrases,
+  );
+  const repeatedFlirtCadence = toList(
+    pattern.recurringFlirtCadence ?? pattern.recurring_flirt_cadence,
+  );
   const initiative = realismProfile?.initiativeStyle ?? "leads-often";
   const intent = lastIntent.toLocaleLowerCase("en");
 
@@ -165,15 +194,18 @@ export function chooseSceneMove(args: {
 
   if (intimacyDecision?.decision === "decline") {
     return {
-      move: "hold_line",
-      reason: "permission is not there and the character should protect the line instead of rewarding pressure",
+      move: repeatedRefusals.length > 0 ? "redirect" : "hold_line",
+      reason:
+        repeatedRefusals.length > 0
+          ? "permission is not there, but the refusal shape needs a fresher redirect instead of the same hard boundary cadence"
+          : "permission is not there and the character should protect the line instead of rewarding pressure",
       expectedConsequence: "the user feels the resistance and the scene keeps its realism",
     };
   }
 
   if (intent === "pressure-for-intimacy") {
     return {
-      move: "redirect",
+      move: "intimate_redirect",
       reason: "the pace was pushed, so the character should redirect into role, pressure, or consequence",
       expectedConsequence: "chemistry stays alive without giving the moment away",
     };
@@ -182,7 +214,7 @@ export function chooseSceneMove(args: {
   if (intent === "confession") {
     return {
       move:
-        ledger.activeRisk.includes("rupture") || unresolved >= 52 ? "withhold" : "reveal",
+        ledger.activeRisk.includes("rupture") || unresolved >= 52 ? "near_confession" : "reveal",
       reason: "confession scenes feel real when truth comes with cost, delay, or careful release",
       expectedConsequence: "the scene crosses into honesty without turning fully neat",
     };
@@ -190,8 +222,18 @@ export function chooseSceneMove(args: {
 
   if (intent === "jealousy") {
     return {
-      move: initiative === "leads-often" ? "test" : "hold_line",
-      reason: "jealousy reads best as pointed pressure, not broad reassurance",
+      move:
+        repeatedJealousy.length > 0
+          ? initiative === "leads-often"
+            ? "test"
+            : "observe"
+          : initiative === "leads-often"
+            ? "territorial_softening"
+            : "hold_line",
+      reason:
+        repeatedJealousy.length > 0
+          ? "jealousy is still active, but the same territorial beat already repeated and needs a fresher pressure shape"
+          : "jealousy reads best as pointed pressure, not broad reassurance",
       expectedConsequence: "the power balance sharpens and the subtext becomes harder to ignore",
     };
   }
@@ -206,7 +248,7 @@ export function chooseSceneMove(args: {
 
   if (intent === "withdrawal") {
     return {
-      move: "exit_pressure",
+      move: unresolved >= 46 ? "exit_pressure" : "punish_distance",
       reason: "when the user pulls back, the scene needs space before another push",
       expectedConsequence: "distance is respected without collapsing the emotional thread",
     };
@@ -222,16 +264,25 @@ export function chooseSceneMove(args: {
 
   if (scenePressure >= 58) {
     return {
-      move: "test",
-      reason: "high pressure scenes need a pointed move instead of soft generality",
+      move:
+        repeatedFlirtCadence.length > 0 || repeatedReassurance.length > 0
+          ? "reveal"
+          : "test",
+      reason:
+        repeatedFlirtCadence.length > 0 || repeatedReassurance.length > 0
+          ? "high pressure is already alive, so the scene needs a different pressure angle instead of the same flirt or reassurance rhythm"
+          : "high pressure scenes need a pointed move instead of soft generality",
       expectedConsequence: "the next beat gains charge and direction",
     };
   }
 
   if (initiative === "leads-often") {
     return {
-      move: "invite",
-      reason: "this character should carry the scene forward with a specific hook",
+      move: repeatedInvitations.length > 0 ? "approach" : "controlled_invite",
+      reason:
+        repeatedInvitations.length > 0
+          ? "this character should still lead, but not with the same invitation pattern again"
+          : "this character should carry the scene forward with a specific hook",
       expectedConsequence: "the user gets pulled deeper into the same live scene",
     };
   }
@@ -347,6 +398,7 @@ export function buildSharedSelfCheckLines(args: {
     "If there is inner monologue, is it only one short line and only because the beat truly needs it?",
     "Does the inner line add hidden pressure instead of repeating dialogue?",
     "Did the reply stay sparse enough to feel human rather than over-explained?",
+    "If jealousy or refusal showed up again, did it take a fresher emotional shape instead of repeating the same territorial or boundary cadence?",
   ];
 }
 
@@ -363,6 +415,13 @@ export function buildRewriteCriticLines(args: {
     realismProfile,
     intimacyDecision,
   });
+  const pattern = toRecord(memoryState?.patternState);
+  const jealousyPatterns = toList(
+    pattern.recurringJealousyExpressions ?? pattern.recurring_jealousy_expressions,
+  ).slice(0, 3);
+  const refusalPatterns = toList(
+    pattern.recurringRefusalStyles ?? pattern.recurring_refusal_styles,
+  ).slice(0, 3);
 
   return [
     `Critic move target: ${sceneMove.move}.`,
@@ -370,6 +429,13 @@ export function buildRewriteCriticLines(args: {
     "Fix role drift if the draft sounds smoother, nicer, or easier than this character should be.",
     "Fix generic questions if the draft ends by opening the conversation instead of moving the scene.",
     "Fix over-neat warmth if the draft gives more access than the moment earned.",
+    "Fix repetition if the draft reuses the same reassurance, pet name, invitation, or flirt cadence already active in memory.",
+    ...(jealousyPatterns.length > 0
+      ? [`Fix jealousy repetition if the draft repeats these territorial moves: ${jealousyPatterns.join(" | ")}.`]
+      : []),
+    ...(refusalPatterns.length > 0
+      ? [`Fix refusal repetition if the draft repeats these boundary cadences: ${refusalPatterns.join(" | ")}.`]
+      : []),
     "Fix excess inner monologue if it is longer than one short charged line or repeats the spoken line.",
     "Fix missing consequence if the draft leaves the scene emotionally unchanged.",
   ];

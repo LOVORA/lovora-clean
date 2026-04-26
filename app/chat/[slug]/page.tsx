@@ -3,9 +3,8 @@ import ChatWindow from "@/components/chat/chat-window";
 import CharacterInfoPanel from "@/components/chat/character-info-panel";
 import ChatShellNav from "@/components/chat/chat-shell-nav";
 import ChatSidebarRail from "@/components/chat/chat-sidebar-rail";
-import AuthGuard from "@/components/auth/auth-guard";
 import { getManagedBuiltInCharacterBySlug } from "@/lib/character-admin";
-import { createClient } from "@/lib/supabase/server";
+import { requireAuthPage } from "@/lib/server/require-auth-page";
 
 type ChatPageProps = {
   params: {
@@ -14,7 +13,7 @@ type ChatPageProps = {
 };
 
 export default async function ChatPage({ params }: ChatPageProps) {
-  const supabase = await createClient();
+  const { supabase } = await requireAuthPage(`/chat/${params.slug}`);
   const character = await getManagedBuiltInCharacterBySlug(
     supabase as never,
     params.slug,
@@ -51,13 +50,9 @@ export default async function ChatPage({ params }: ChatPageProps) {
           </div>
 
           <div className="grid gap-6 xl:grid-cols-[280px_minmax(0,1fr)_340px]">
-            <AuthGuard>
-              <ChatSidebarRail activeHref={`/chat/${character.slug}`} />
-            </AuthGuard>
+            <ChatSidebarRail activeHref={`/chat/${character.slug}`} />
 
-            <AuthGuard>
-              <ChatWindow characterSlug={character.slug} />
-            </AuthGuard>
+            <ChatWindow characterSlug={character.slug} />
 
             <CharacterInfoPanel
               avatarUrl={character.image}

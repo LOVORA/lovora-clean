@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import LovoraLogo from "@/components/brand/lovora-logo";
 import AuthStatus from "../auth/auth-status";
 
 const navItems = [
@@ -23,18 +24,7 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-[#07070c]/75 backdrop-blur-xl">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-        <Link href="/" className="group flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/20 via-pink-500/10 to-white/5 text-lg font-semibold text-white shadow-[0_0_35px_rgba(217,70,239,0.16)] transition group-hover:scale-[1.03]">
-            L
-          </div>
-
-          <div className="leading-tight">
-            <div className="text-base font-semibold tracking-wide text-white">
-              Lovora
-            </div>
-            <div className="text-xs text-white/45">Character studio</div>
-          </div>
-        </Link>
+        <LovoraLogo subtitle="Character studio" priority />
 
         <nav className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/5 p-1.5 md:flex">
           <Link

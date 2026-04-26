@@ -1,5 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { apiError, apiOk } from "@/lib/api-response";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -35,8 +37,7 @@ export async function GET(request: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    const response = NextResponse.json({
-      ok: true,
+    const response = apiOk({
       user: user
         ? {
             id: user.id,
@@ -55,11 +56,12 @@ export async function GET(request: NextRequest) {
 
     return response;
   } catch (error) {
-    console.error("ME_ROUTE_ERROR", error);
-
-    return NextResponse.json(
-      { ok: false, user: null },
-      { status: 500 },
-    );
+    logger.error("ME_ROUTE_ERROR", error);
+    return apiError({
+      status: 500,
+      error: "Could not load the current session.",
+      errorCode: "AUTH_ME_FAILED",
+      details: { user: null },
+    });
   }
 }

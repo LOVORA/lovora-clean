@@ -5,7 +5,9 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { getCharacterBySlug } from "@/lib/characters";
 import MessageRichText from "@/components/chat/message-rich-text";
+import InlineBanner from "@/components/ui/inline-banner";
 import type { DbMessageRow } from "@/lib/chat";
+import { logger } from "@/lib/logger";
 
 type ChatWindowProps = {
   characterSlug: string;
@@ -98,6 +100,90 @@ function StatusBadge({
   );
 }
 
+function getChatStatusTone(status: string): "error" | "success" | "info" {
+  const normalized = status.toLowerCase();
+  if (
+    normalized.includes("could not") ||
+    normalized.includes("need to sign in") ||
+    normalized.includes("not found")
+  ) {
+    return "error";
+  }
+
+  if (normalized.includes("ready") || normalized.includes("back where you left")) {
+    return "success";
+  }
+
+  return "info";
+}
+
+function ChatLoadingPanel({ characterName }: { characterName: string }) {
+  return (
+    <div className="rounded-[26px] border border-white/10 bg-white/[0.03] p-5 shadow-[0_20px_60px_rgba(0,0,0,0.18)]">
+      <div className="animate-pulse">
+        <div className="flex items-center gap-4">
+          <div className="h-12 w-12 rounded-2xl bg-white/10" />
+          <div className="flex-1">
+            <div className="h-5 w-40 rounded-full bg-white/10" />
+            <div className="mt-3 h-3 w-64 rounded-full bg-white/10" />
+          </div>
+        </div>
+        <div className="mt-5 grid gap-3">
+          <div className="h-20 rounded-[22px] bg-white/8" />
+          <div className="ml-auto h-16 w-3/4 rounded-[22px] bg-white/8" />
+        </div>
+      </div>
+      <p className="mt-4 text-sm text-white/55">
+        Opening your private thread with {characterName}.
+      </p>
+    </div>
+  );
+}
+
+function buildFirstMessageStarters(characterName: string) {
+  return [
+    `You look like you were already waiting for me. What happened here?`,
+    `I step closer and keep my voice low. What were you about to say to me, ${characterName}?`,
+    `I hold your gaze for a second. Tell me what kind of night this is.`,
+  ];
+}
+
+function FreshStartPanel({
+  characterName,
+  onPick,
+}: {
+  characterName: string;
+  onPick: (value: string) => void;
+}) {
+  const starters = buildFirstMessageStarters(characterName);
+
+  return (
+    <div className="rounded-[26px] border border-fuchsia-400/15 bg-[linear-gradient(180deg,rgba(244,114,182,0.12),rgba(255,255,255,0.03))] p-5">
+      <div className="text-[11px] uppercase tracking-[0.2em] text-fuchsia-100/80">
+        First message
+      </div>
+      <h3 className="mt-3 text-lg font-semibold text-white">
+        {characterName} already has the opening mood.
+      </h3>
+      <p className="mt-2 max-w-2xl text-sm leading-7 text-white/65">
+        Keep it simple. One direct line usually feels stronger than a long setup.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {starters.map((starter) => (
+          <button
+            key={starter}
+            type="button"
+            onClick={() => onPick(starter)}
+            className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-left text-xs text-white/78 transition hover:border-white/20 hover:bg-white/10 hover:text-white"
+          >
+            {starter}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function ChatWindow({ characterSlug }: ChatWindowProps) {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const requestIdRef = useRef(0);
@@ -121,6 +207,10 @@ export default function ChatWindow({ characterSlug }: ChatWindowProps) {
   const [justReset, setJustReset] = useState(false);
 
   const retentionState = useMemo(() => getRetentionState(messages), [messages]);
+  const meaningfulMessageCount = useMemo(
+    () => getMeaningfulMessageCount(messages),
+    [messages],
+  );
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -209,7 +299,10 @@ export default function ChatWindow({ characterSlug }: ChatWindowProps) {
             : `Back where you left it with ${character.name}.`,
         );
       } catch (error) {
-        console.error(error);
+        logger.error("CHAT_WINDOW_BOOTSTRAP_FAILED", {
+          characterSlug: character.slug,
+          error,
+        });
 
         if (!isMounted || initIdRef.current !== currentInitId) return;
 
@@ -309,7 +402,11 @@ export default function ChatWindow({ characterSlug }: ChatWindowProps) {
       setJustReset(true);
       setChatStatus("Reset completed. This chat is fresh again.");
     } catch (error) {
-      console.error(error);
+      logger.error("CHAT_WINDOW_RESET_FAILED", {
+        characterSlug: character.slug,
+        conversationId: activeConversationId,
+        error,
+      });
       setChatStatus("Something went wrong while resetting the chat.");
     } finally {
       setIsResetting(false);
@@ -507,7 +604,11 @@ export default function ChatWindow({ characterSlug }: ChatWindowProps) {
         setChatStatus(getRetentionHint(getRetentionState([...nextMessages, assistantReply]), character.name));
       }
     } catch (error) {
-      console.error(error);
+      logger.error("CHAT_WINDOW_REPLY_FAILED", {
+        characterSlug: character.slug,
+        conversationId: activeConversationId,
+        error,
+      });
 
       if (requestIdRef.current !== currentRequestId) {
         return;
@@ -578,20 +679,29 @@ export default function ChatWindow({ characterSlug }: ChatWindowProps) {
         </div>
       </div>
 
-      {chatStatus && (
-        <div className="border-b border-white/10 bg-black/15 px-4 py-3 text-xs text-white/50 md:px-6">
-          {chatStatus}
-        </div>
-      )}
+      <div className="border-b border-white/10 bg-black/10 px-4 py-4 md:px-6">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-3">
+          {chatStatus ? (
+            <InlineBanner tone={getChatStatusTone(chatStatus)}>{chatStatus}</InlineBanner>
+          ) : null}
 
-      {messageUsage ? (
-        <div className="border-b border-white/10 bg-fuchsia-500/8 px-4 py-3 text-xs text-white/65 md:px-6">
-          {messageUsage.messageUsageLabel}
+          {messageUsage ? (
+            <InlineBanner tone="info">{messageUsage.messageUsageLabel}</InlineBanner>
+          ) : null}
         </div>
-      ) : null}
+      </div>
 
       <div className="flex-1 overflow-y-auto bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.04),transparent_28%),linear-gradient(180deg,rgba(255,255,255,0.01),rgba(0,0,0,0.02))] px-4 py-5 md:px-6">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+          {isInitializing ? <ChatLoadingPanel characterName={character.name} /> : null}
+
+          {!isInitializing && meaningfulMessageCount === 0 ? (
+            <FreshStartPanel
+              characterName={character.name}
+              onPick={(value) => setInput(value)}
+            />
+          ) : null}
+
           {messages.map((message) => {
             const isUser = message.role === "user";
 
@@ -694,7 +804,11 @@ export default function ChatWindow({ characterSlug }: ChatWindowProps) {
           <div className="flex items-end gap-3 rounded-[26px] border border-white/10 bg-black/25 p-2 shadow-[0_18px_50px_rgba(0,0,0,0.16)] backdrop-blur-md">
             <input
               type="text"
-              placeholder={`Message ${character.name}...`}
+              placeholder={
+                meaningfulMessageCount === 0
+                  ? `Start fast with ${character.name}...`
+                  : `Keep the scene moving with ${character.name}...`
+              }
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={

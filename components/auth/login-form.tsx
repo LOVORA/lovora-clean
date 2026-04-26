@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import InlineBanner from "@/components/ui/inline-banner";
+import { fetchJson, getFriendlyNetworkErrorMessage } from "@/lib/api-client";
 
 type BannerState =
   | { type: "error"; message: string }
@@ -44,7 +46,7 @@ export default function LoginForm() {
         return;
       }
 
-      const response = await fetch("/api/auth/login", {
+      await fetchJson<LoginResponse>("/api/auth/login", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -54,18 +56,6 @@ export default function LoginForm() {
           password,
         }),
       });
-
-      const payload = (await response.json().catch(() => null)) as
-        | LoginResponse
-        | null;
-
-      if (!response.ok || !payload?.ok) {
-        setBanner({
-          type: "error",
-          message: payload?.error || "Invalid email or password.",
-        });
-        return;
-      }
 
       setBanner({
         type: "success",
@@ -81,8 +71,7 @@ export default function LoginForm() {
     } catch (error) {
       setBanner({
         type: "error",
-        message:
-          error instanceof Error ? error.message : "Failed to sign in.",
+        message: getFriendlyNetworkErrorMessage(error),
       });
     } finally {
       setSubmitting(false);
@@ -92,15 +81,9 @@ export default function LoginForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {banner ? (
-        <div
-          className={
-            banner.type === "success"
-              ? "rounded-2xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100"
-              : "rounded-2xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-100"
-          }
-        >
+        <InlineBanner tone={banner.type === "success" ? "success" : "error"}>
           {banner.message}
-        </div>
+        </InlineBanner>
       ) : null}
 
       <label className="block">

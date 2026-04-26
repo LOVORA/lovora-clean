@@ -25,11 +25,12 @@ export default function PricingPage() {
             Plans
           </div>
           <h1 className="mt-5 text-4xl font-semibold tracking-tight md:text-6xl">
-            Simple plans for private companion access
+            Clear access plans for a more serious Lovora experience
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-sm leading-7 text-white/62 md:text-base">
-            Choose the Lovora access layer that fits your monthly chat volume. Billing is not
-            live yet, but the product structure is ready and clear.
+            Lovora&apos;s plans are already visible publicly, but direct self-serve checkout is not the focus
+            of this beta phase yet. This page shows the intended access structure, monthly token room, and how
+            the product is being positioned before wider launch.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3 text-xs uppercase tracking-[0.18em] text-white/45">
             {valuePillars.map((pillar) => (
@@ -41,12 +42,18 @@ export default function PricingPage() {
               </span>
             ))}
           </div>
-          <div className="mt-6 flex justify-center">
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
-              href="/my-profile"
+              href="/billing"
               className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
             >
-              View your account
+              How billing and access work
+            </Link>
+            <Link
+              href="/contact"
+              className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
+            >
+              Contact support
             </Link>
           </div>
         </section>
@@ -57,11 +64,38 @@ export default function PricingPage() {
               key={plan.id}
               plan={plan}
               isCurrent={false}
-              ctaHref="/my-profile"
-              ctaLabel={`Choose ${plan.label}`}
-              billingNote="Displayed for product preparation only. Checkout is not active yet."
+              ctaHref="/billing"
+              ctaLabel="Read billing details"
+              billingNote="Public pricing is live, but direct checkout is intentionally limited while access and payment operations are finalized."
             />
           ))}
+        </section>
+
+        <section className="mt-12 grid gap-4 md:grid-cols-3">
+          <div className="rounded-[28px] border border-white/10 bg-white/[0.03] p-6">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-white/40">
+              Free
+            </div>
+            <p className="mt-3 text-sm leading-7 text-white/62">
+              Best for trying Lovora, browsing selected characters, and understanding the product before moving into deeper access.
+            </p>
+          </div>
+          <div className="rounded-[28px] border border-fuchsia-400/20 bg-fuchsia-400/10 p-6">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-fuchsia-100/80">
+              Plus
+            </div>
+            <p className="mt-3 text-sm leading-7 text-white/68">
+              Best for regular users who want full chat access, custom character creation, and enough monthly token room to explore comfortably.
+            </p>
+          </div>
+          <div className="rounded-[28px] border border-cyan-400/20 bg-cyan-400/10 p-6">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-cyan-100/80">
+              Pro
+            </div>
+            <p className="mt-3 text-sm leading-7 text-white/68">
+              Best for heavy users who want deeper roleplay sessions, more creation room, and the strongest monthly token allowance.
+            </p>
+          </div>
         </section>
 
         <section className="mt-14">
@@ -70,11 +104,11 @@ export default function PricingPage() {
               Token packs
             </div>
             <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white md:text-4xl">
-              Extra token plans prepared for later
+              Token packs stay secondary for now
             </h2>
             <p className="mx-auto mt-3 max-w-2xl text-sm leading-7 text-white/58">
-              These token packs are display-only for now. They are shown so future premium
-              actions can attach to a clean catalog later.
+              Lovora is being positioned around simple monthly access first. Token packs remain visible only as a
+              future extension, not as the primary public billing model.
             </p>
           </div>
 

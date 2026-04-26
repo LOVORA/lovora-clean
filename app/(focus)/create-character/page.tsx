@@ -9,6 +9,8 @@ import {
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
+import { useAccountSession } from "@/components/auth/use-account-session";
+import { notifyAccountSessionRefresh } from "@/lib/account-session-events";
 import {
   finalizeMyCustomCharacterCreation,
   getProfileSummary,
@@ -81,6 +83,11 @@ import {
   USER_ROLE_OPTIONS_EXTENDED,
 } from "@/lib/create-character/studio-editor";
 import type { LegacyRebuildSourcePayload } from "@/lib/create-character/legacy-rebuild";
+import {
+  CREATE_CHARACTER_TOKEN_COST,
+  CREATE_PREVIEW_REROLL_TOKEN_COST,
+  hasEnoughTokens,
+} from "@/lib/token-balance";
 
 const AuthGuard = dynamic(() => import("@/components/auth/auth-guard"), {
   ssr: false,
@@ -1109,6 +1116,18 @@ export default function CreateCharacterPage() {
       },
     });
   }, [profileSummary]);
+  const {
+    loading: accountSessionLoading,
+    tokenBalance,
+    createCharacterCost: accountCreateCharacterCost,
+    createPreviewRerollCost: accountCreatePreviewRerollCost,
+  } = useAccountSession();
+  const createCharacterCost =
+    accountCreateCharacterCost || CREATE_CHARACTER_TOKEN_COST;
+  const previewRefreshCost =
+    accountCreatePreviewRerollCost || CREATE_PREVIEW_REROLL_TOKEN_COST;
+  const canAffordCharacterCreate =
+    accountSessionLoading || hasEnoughTokens(tokenBalance, createCharacterCost);
 
   useEffect(() => {
     let cancelled = false;
@@ -1617,6 +1636,10 @@ export default function CreateCharacterPage() {
     setBanner,
     setActiveStep,
   });
+  const canAffordPreviewRefresh =
+    accountSessionLoading ||
+    !generatedAvatarUrl ||
+    hasEnoughTokens(tokenBalance, previewRefreshCost);
 
   useEffect(() => {
     let cancelled = false;
@@ -1959,6 +1982,8 @@ export default function CreateCharacterPage() {
     generatedAvatarUrl,
     lastAvatarPromptInput,
     saving,
+    canAffordCharacterCreate,
+    createCharacterCost,
     setActiveStep,
     setBanner,
     setSaving,
@@ -2162,6 +2187,7 @@ export default function CreateCharacterPage() {
         imageUrl: generatedAvatarUrl,
       });
 
+      notifyAccountSessionRefresh();
       setCreatedCharacter(created);
       setResultImageUrl(generatedAvatarUrl);
       setVisualWizardStep("result");
@@ -2197,6 +2223,14 @@ export default function CreateCharacterPage() {
 
   async function handleVisualCreate() {
     if (saving || avatarGenerating) return;
+
+    if (!accountSessionLoading && !hasEnoughTokens(tokenBalance, createCharacterCost)) {
+      setBanner({
+        type: "error",
+        message: `You need ${createCharacterCost} tokens to create a character.`,
+      });
+      return;
+    }
 
     if (!form.name.trim() || !form.age.trim()) {
       setBanner({ type: "error", message: "Name and age are required." });
@@ -3113,19 +3147,42 @@ export default function CreateCharacterPage() {
                           <button
                             type="button"
                             onClick={handleGenerateAvatar}
-                            disabled={avatarGenerating || saving}
+                            disabled={avatarGenerating || saving || !canAffordPreviewRefresh}
                             className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 disabled:cursor-not-allowed disabled:opacity-60"
                           >
-                            {avatarGenerating ? "Generating preview..." : generatedAvatarUrl ? "Refresh preview" : "Generate preview"}
+                            {avatarGenerating
+                              ? "Generating preview..."
+                              : generatedAvatarUrl
+                                ? `Refresh preview • ${previewRefreshCost} tokens`
+                                : "Generate preview"}
                           </button>
                           <button
                             type="button"
                             onClick={handleVisualCreate}
-                            disabled={saving || avatarGenerating}
+                            disabled={saving || avatarGenerating || !canAffordCharacterCreate}
                             className="rounded-full bg-white px-6 py-3 text-sm font-medium text-black disabled:cursor-not-allowed disabled:opacity-60"
                           >
-                            {saving || avatarGenerating ? "Creating your locked character..." : "Create locked character"}
+                            {saving || avatarGenerating
+                              ? "Creating your locked character..."
+                              : `Create locked character • ${createCharacterCost} tokens`}
                           </button>
+                        </div>
+                        {!accountSessionLoading && !canAffordCharacterCreate ? (
+                          <div className="mt-4 rounded-[20px] border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-100">
+                            You need {createCharacterCost} tokens to create a character.
+                          </div>
+                        ) : null}
+                        {generatedAvatarUrl ? (
+                          <div className="mt-4 text-xs text-white/55">
+                            Refreshing this preview costs {previewRefreshCost} tokens.
+                          </div>
+                        ) : (
+                          <div className="mt-4 text-xs text-white/55">
+                            Your first avatar preview is free.
+                          </div>
+                        )}
+                        <div className="mt-3 rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/60">
+                          If something feels off, send us feedback and we’ll look into it.
                         </div>
                       </div>
 
@@ -3230,9 +3287,28 @@ export default function CreateCharacterPage() {
                     <button type="button" onClick={goToPreviousVisualStep} className="rounded-full border border-white/10 bg-white/5 px-6 py-3 text-sm text-white/80">
                       Back
                     </button>
-                    <button type="button" onClick={handleVisualCreate} disabled={saving || avatarGenerating} className="rounded-full bg-white px-6 py-3 text-sm font-medium text-black disabled:cursor-not-allowed disabled:opacity-60">
-                      {saving || avatarGenerating ? "Creating your locked character..." : "Create locked character"}
+                    <button type="button" onClick={handleVisualCreate} disabled={saving || avatarGenerating || !canAffordCharacterCreate} className="rounded-full bg-white px-6 py-3 text-sm font-medium text-black disabled:cursor-not-allowed disabled:opacity-60">
+                      {saving || avatarGenerating
+                        ? "Creating your locked character..."
+                        : `Create locked character • ${createCharacterCost} tokens`}
                     </button>
+                  </div>
+                  {!accountSessionLoading && !canAffordCharacterCreate ? (
+                    <div className="mt-4 rounded-[20px] border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-100">
+                      You need {createCharacterCost} tokens to create a character.
+                    </div>
+                  ) : null}
+                  {generatedAvatarUrl ? (
+                    <div className="mt-4 text-xs text-white/55">
+                      Refreshing this preview costs {previewRefreshCost} tokens.
+                    </div>
+                  ) : (
+                    <div className="mt-4 text-xs text-white/55">
+                      Your first avatar preview is free.
+                    </div>
+                  )}
+                  <div className="mt-3 rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/60">
+                    If something feels off, send us feedback and we’ll look into it.
                   </div>
                 </Section>
                 <Section title="Prompt to character" description="The system will turn this into a richer visual identity and starter greeting." accent="cyan">
@@ -3390,7 +3466,14 @@ export default function CreateCharacterPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => router.push(`/chat/custom/${createdCharacter.slug}`)}
+                        onClick={() =>
+                          router.push(
+                            typeof createdCharacter.slug === "string" &&
+                              createdCharacter.slug.trim()
+                              ? `/chat/custom/${createdCharacter.slug.trim()}`
+                              : "/my-characters",
+                          )
+                        }
                         className="rounded-full bg-white px-6 py-3 text-sm font-medium text-black"
                       >
                         Start chat
@@ -3632,8 +3715,14 @@ export default function CreateCharacterPage() {
                   avatarQueuedExternalJobId={avatarQueuedExternalJobId}
                   avatarResultMessage={avatarResultMessage}
                   avatarStatusLabel={avatarStatusLabel}
-                  canGenerateAvatar={canGenerateAvatar}
+                  canGenerateAvatar={canGenerateAvatar && canAffordPreviewRefresh}
                   generatedAvatarUrl={generatedAvatarUrl}
+                  generateButtonLabel={
+                    generatedAvatarUrl
+                      ? `Refresh preview • ${previewRefreshCost} tokens`
+                      : "Generate preview"
+                  }
+                  supportCopy="If something feels off, send us feedback and we’ll look into it."
                   onGenerateAvatar={handleGenerateAvatar}
                 />
               )}
@@ -3661,10 +3750,10 @@ export default function CreateCharacterPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || !canAffordCharacterCreate}
                   className="rounded-full bg-white px-6 py-3 text-sm font-medium text-black shadow-[0_16px_50px_rgba(255,255,255,0.12)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  {saving ? "Creating..." : "Save character"}
+                  {saving ? "Creating..." : `Create Character • ${createCharacterCost} tokens`}
                 </button>
 
                 <button
@@ -3683,6 +3772,17 @@ export default function CreateCharacterPage() {
                 <p className="mt-2 text-sm leading-7 text-amber-50/90">
                   Saving creates a locked character. After that, you can reopen it from your
                   library and chat with it, but you will not be able to edit it.
+                </p>
+                {!accountSessionLoading && !canAffordCharacterCreate ? (
+                  <p className="mt-3 text-sm leading-7 text-rose-100">
+                    You need {createCharacterCost} tokens before you can create this character.
+                  </p>
+                ) : null}
+                <p className="mt-3 text-sm leading-7 text-amber-50/90">
+                  AI can make mistakes. Lovora is still in beta.
+                </p>
+                <p className="mt-3 text-sm leading-7 text-amber-50/90">
+                  If something feels off, send us feedback and we’ll look into it.
                 </p>
               </div>
             </form>

@@ -236,6 +236,288 @@ export type Database = {
         Relationships: [];
       };
 
+      user_token_balances: {
+        Row: {
+          user_id: string;
+          balance: number;
+          last_reset_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          balance?: number;
+          last_reset_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          balance?: number;
+          last_reset_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      token_ledger: {
+        Row: {
+          id: string;
+          user_id: string;
+          delta: number;
+          reason: string;
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          delta: number;
+          reason: string;
+          metadata?: Json;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          delta?: number;
+          reason?: string;
+          metadata?: Json;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      user_collections: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      user_collection_items: {
+        Row: {
+          id: string;
+          collection_id: string;
+          user_id: string;
+          source: string;
+          built_in_character_slug: string | null;
+          custom_character_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          collection_id: string;
+          user_id: string;
+          source: string;
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          collection_id?: string;
+          user_id?: string;
+          source?: string;
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      feedback_reports: {
+        Row: {
+          id: string;
+          user_id: string;
+          page_path: string;
+          message: string;
+          screenshot_url: string | null;
+          current_plan: string | null;
+          feature_context: string | null;
+          user_agent: string | null;
+          token_balance: number | null;
+          status: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          page_path: string;
+          message: string;
+          screenshot_url?: string | null;
+          current_plan?: string | null;
+          feature_context?: string | null;
+          user_agent?: string | null;
+          token_balance?: number | null;
+          status?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          page_path?: string;
+          message?: string;
+          screenshot_url?: string | null;
+          current_plan?: string | null;
+          feature_context?: string | null;
+          user_agent?: string | null;
+          token_balance?: number | null;
+          status?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      content_reports: {
+        Row: {
+          id: string;
+          user_id: string;
+          custom_character_id: string;
+          reason: string;
+          message: string | null;
+          page_path: string;
+          status: string;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          custom_character_id: string;
+          reason: string;
+          message?: string | null;
+          page_path?: string;
+          status?: string;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          custom_character_id?: string;
+          reason?: string;
+          message?: string | null;
+          page_path?: string;
+          status?: string;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      analytics_events: {
+        Row: {
+          id: string;
+          user_id: string | null;
+          event_name: string;
+          page_path: string;
+          plan_id: string | null;
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string | null;
+          event_name: string;
+          page_path?: string;
+          plan_id?: string | null;
+          metadata?: Json;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string | null;
+          event_name?: string;
+          page_path?: string;
+          plan_id?: string | null;
+          metadata?: Json;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      rate_limits: {
+        Row: {
+          key: string;
+          count: number;
+          window_start: string;
+        };
+        Insert: {
+          key: string;
+          count?: number;
+          window_start?: string;
+        };
+        Update: {
+          key?: string;
+          count?: number;
+          window_start?: string;
+        };
+        Relationships: [];
+      };
+
+      subscription_codes: {
+        Row: {
+          id: string;
+          code_hash: string;
+          plan_id: string;
+          duration_days: number;
+          status: string;
+          redeemed_by: string | null;
+          redeemed_at: string | null;
+          expires_at: string | null;
+          subscribestar_customer_id: string | null;
+          subscribestar_subscription_id: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          code_hash: string;
+          plan_id: string;
+          duration_days?: number;
+          status?: string;
+          redeemed_by?: string | null;
+          redeemed_at?: string | null;
+          expires_at?: string | null;
+          subscribestar_customer_id?: string | null;
+          subscribestar_subscription_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          code_hash?: string;
+          plan_id?: string;
+          duration_days?: number;
+          status?: string;
+          redeemed_by?: string | null;
+          redeemed_at?: string | null;
+          expires_at?: string | null;
+          subscribestar_customer_id?: string | null;
+          subscribestar_subscription_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
       custom_conversations: {
         Row: {
           id: string;
@@ -461,6 +743,216 @@ export type Database = {
           quality_score?: number | null;
           quality_flags?: Json;
           judge_version?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      user_character_favorites: {
+        Row: {
+          id: string;
+          user_id: string;
+          source: "professional" | "community" | "custom";
+          built_in_character_slug: string | null;
+          custom_character_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          source: "professional" | "community" | "custom";
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          source?: "professional" | "community" | "custom";
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      character_relationship_state: {
+        Row: {
+          id: string;
+          user_id: string;
+          source: "professional" | "community" | "custom";
+          built_in_character_slug: string | null;
+          custom_character_id: string | null;
+          trust: number;
+          comfort: number;
+          tension: number;
+          attachment: number;
+          openness: number;
+          progression_stage: string;
+          last_meaningful_shift_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          source: "professional" | "community" | "custom";
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          trust?: number;
+          comfort?: number;
+          tension?: number;
+          attachment?: number;
+          openness?: number;
+          progression_stage?: string;
+          last_meaningful_shift_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          source?: "professional" | "community" | "custom";
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          trust?: number;
+          comfort?: number;
+          tension?: number;
+          attachment?: number;
+          openness?: number;
+          progression_stage?: string;
+          last_meaningful_shift_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      creator_follows: {
+        Row: {
+          id: string;
+          user_id: string;
+          creator_user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          creator_user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          creator_user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      character_likes: {
+        Row: {
+          id: string;
+          user_id: string;
+          custom_character_id: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          custom_character_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          custom_character_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      saved_studio_looks: {
+        Row: {
+          id: string;
+          user_id: string;
+          source: "professional" | "community" | "custom";
+          built_in_character_slug: string | null;
+          custom_character_id: string | null;
+          label: string;
+          form_state: Json;
+          selection_summary: Json;
+          preview_image_url: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          source: "professional" | "community" | "custom";
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          label: string;
+          form_state?: Json;
+          selection_summary?: Json;
+          preview_image_url?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          source?: "professional" | "community" | "custom";
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          label?: string;
+          form_state?: Json;
+          selection_summary?: Json;
+          preview_image_url?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      studio_sessions: {
+        Row: {
+          id: string;
+          user_id: string;
+          source: "professional" | "community" | "custom";
+          built_in_character_slug: string | null;
+          custom_character_id: string | null;
+          form_state: Json;
+          selection_summary: Json;
+          last_preview_image_url: string | null;
+          last_saved_image_id: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          source: "professional" | "community" | "custom";
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          form_state?: Json;
+          selection_summary?: Json;
+          last_preview_image_url?: string | null;
+          last_saved_image_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          source?: "professional" | "community" | "custom";
+          built_in_character_slug?: string | null;
+          custom_character_id?: string | null;
+          form_state?: Json;
+          selection_summary?: Json;
+          last_preview_image_url?: string | null;
+          last_saved_image_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };

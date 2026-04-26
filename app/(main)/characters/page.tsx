@@ -1,15 +1,139 @@
-import Image from "next/image";
 import Link from "next/link";
-import { listManagedBuiltInCharacters } from "@/lib/character-admin";
+import CharacterListGrid from "@/components/characters/character-list-grid";
+import { getCustomCharacterVisibility } from "@/lib/character-admin";
+import { mapCharacterListItemsToCardViews } from "@/lib/character-builder/list-item-mappers";
+import {
+  getCharacterTargetKey,
+  getCreatorProfileHref,
+  getCreatorProfileSummaries,
+  getFavoriteCountMaps,
+  listUserFavoriteKeySet,
+  readCreatorDisplayNameFromPayload,
+} from "@/lib/engagement";
+import { buildCharacterImageMap } from "@/lib/image-storage";
 import { createClient } from "@/lib/supabase/server";
+
+type RawProfessionalCommunityRow = {
+  id: string;
+  slug: string;
+  name: string;
+  headline: string | null;
+  description: string | null;
+  tags: string[] | null;
+  payload: Record<string, unknown> | null;
+  primary_image_url: string | null;
+  updated_at: string | null;
+  user_id: string | null;
+};
+
+type CharacterImageRow = {
+  character_id: string | null;
+  public_url: string | null;
+  is_primary?: boolean | null;
+  image_type?: string | null;
+  created_at?: string | null;
+};
+
+async function loadCommunityImageMap(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  characterIds: string[],
+) {
+  if (characterIds.length === 0) return new Map<string, string>();
+
+  const { data, error } = await supabase
+    .from("character_images")
+    .select("character_id, public_url, is_primary, image_type, created_at")
+    .in("character_id", characterIds)
+    .order("created_at", { ascending: false });
+
+  if (error || !data) {
+    return new Map<string, string>();
+  }
+
+  return buildCharacterImageMap(data as CharacterImageRow[]);
+}
 
 export default async function CharactersPage() {
   const supabase = await createClient();
-  const characters = (await listManagedBuiltInCharacters(supabase as never)).filter(
-    (character) => character.adminVisibility.showInProfessionalList,
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: communityRowsRaw, error: communityError } = await supabase
+    .from("custom_characters")
+    .select(
+      "id, slug, name, headline, description, tags, payload, primary_image_url, updated_at, user_id",
+    )
+    .order("updated_at", { ascending: false })
+    .limit(120);
+
+  if (communityError) {
+    throw new Error(communityError.message);
+  }
+
+  const professionalCommunityRows = ((communityRowsRaw ?? []) as RawProfessionalCommunityRow[]).filter(
+    (row) =>
+      row.payload?.visibility === "public" &&
+      getCustomCharacterVisibility(row.payload).showInProfessionalList,
   );
-  const featured = characters[0];
-  const rest = characters.slice(1);
+
+  const communityImageMap = await loadCommunityImageMap(
+    supabase,
+    professionalCommunityRows.map((row) => row.id),
+  );
+  const favoriteKeySet =
+    user
+      ? await listUserFavoriteKeySet({
+          client: supabase as never,
+          userId: user.id,
+        }).catch(() => new Set<string>())
+      : new Set<string>();
+  const { customCounts } = await getFavoriteCountMaps({
+    client: supabase as never,
+    customCharacterIds: professionalCommunityRows.map((row) => row.id),
+  });
+  const creatorSummaryMap = await getCreatorProfileSummaries({
+    client: supabase as never,
+    creatorUserIds: professionalCommunityRows.map((row) => row.user_id ?? "").filter(Boolean),
+    customCharacterRows: professionalCommunityRows.map((row) => ({
+      id: row.id,
+      user_id: row.user_id ?? "",
+    })),
+  });
+
+  const communityCards = professionalCommunityRows.map((row) => {
+    const creatorName =
+      readCreatorDisplayNameFromPayload(row.payload) ||
+      (row.user_id ? creatorSummaryMap.get(row.user_id)?.displayName : null) ||
+      null;
+
+    return {
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      headline: row.headline?.trim() || "Community character selected for the main collection.",
+      description:
+        row.description?.trim() || row.headline?.trim() || "Public character ready to open.",
+      tags: Array.isArray(row.tags) ? row.tags.filter((tag): tag is string => typeof tag === "string") : [],
+      payload: row.payload,
+      primaryImageUrl: communityImageMap.get(row.id) ?? row.primary_image_url ?? null,
+      updatedAt: row.updated_at,
+      source: "professional" as const,
+      customCharacterId: row.id,
+      detailHrefOverride: `/community/${row.slug}`,
+      chatHref: `/chat/custom/${row.slug}`,
+      creatorName,
+      creatorHref: creatorName && row.user_id ? getCreatorProfileHref(row.user_id) : null,
+      favoriteCount: customCounts.get(row.id) ?? 0,
+      initialFavorited: favoriteKeySet.has(
+        getCharacterTargetKey({
+          source: "professional",
+          customCharacterId: row.id,
+        }),
+      ),
+    };
+  });
+
+  const characterCards = mapCharacterListItemsToCardViews(communityCards);
 
   return (
     <main className="min-h-screen bg-[#050816] text-white">
@@ -25,19 +149,16 @@ export default async function CharactersPage() {
                 The site-managed collection
               </h1>
               <p className="mt-3 max-w-3xl text-sm leading-7 text-white/60 md:text-base">
-                These are Lovora&apos;s editorial characters. They are polished,
-                locked, and meant to feel consistent from first view to first message.
+                These are Lovora&apos;s editorial picks: public custom characters
+                promoted by admin into the main professional collection.
               </p>
 
               <div className="mt-5 flex flex-wrap gap-3 text-xs uppercase tracking-[0.18em] text-white/45">
                 <span className="rounded-full border border-white/10 bg-white/5 px-3 py-2">
-                  {characters.length} ready characters
-                </span>
-                <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-2 text-cyan-100">
-                  site-controlled and locked
+                  {characterCards.length} ready characters
                 </span>
                 <span className="rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-2 text-amber-100">
-                  main collection
+                  {communityCards.length} selected cards
                 </span>
               </div>
             </div>
@@ -47,11 +168,11 @@ export default async function CharactersPage() {
                 Collection note
               </div>
               <div className="mt-3 text-2xl font-semibold text-white">
-                Ready-made, controlled, consistent
+                Curated, promoted, easy to trust
               </div>
               <p className="mt-3 text-sm leading-7 text-white/65">
-                Community characters live separately, and user-made drafts stay in
-                My Characters. This page is only for the built-in Lovora lineup.
+                Only admin-picked public characters live here now. Once a card is
+                selected for Professional, it leaves the normal Community feed.
               </p>
 
               <div className="mt-6 flex flex-wrap gap-3">
@@ -71,202 +192,12 @@ export default async function CharactersPage() {
             </div>
           </div>
         </div>
-        {featured ? (
-          <section className="mb-8 grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-            <article className="group overflow-hidden rounded-[34px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.08),rgba(255,255,255,0.03))] shadow-[0_28px_100px_rgba(0,0,0,0.28)]">
-              <div className="relative">
-                <Image
-                  src={featured.image}
-                  alt={featured.name}
-                  width={1600}
-                  height={1200}
-                  className="h-[560px] w-full object-contain bg-black/30 object-center transition duration-500 group-hover:scale-[1.02]"
-                />
-                <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(5,8,22,0.82),transparent_50%)]" />
-                <div className="absolute left-6 top-6 flex flex-wrap gap-2">
-                  <span className="rounded-full border border-white/10 bg-black/40 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-white/80 backdrop-blur">
-                    Signature pick
-                  </span>
-                  <span className="rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-amber-100 backdrop-blur">
-                    Lovora curated
-                  </span>
-                </div>
-                <div className="absolute inset-x-0 bottom-0 p-6">
-                  <div className="rounded-[30px] border border-white/10 bg-black/35 p-6 backdrop-blur-xl">
-                    <div className="text-[11px] uppercase tracking-[0.18em] text-white/42">
-                      Featured character
-                    </div>
-                    <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white md:text-4xl">
-                      {featured.name}
-                    </h2>
-                    <p className="mt-3 max-w-2xl text-sm leading-7 text-white/68">
-                      {featured.headline}
-                    </p>
-
-                    <div className="mt-5 flex flex-wrap gap-2">
-                      {(Array.isArray(featured.tags)
-                        ? featured.tags.map((tag) => (typeof tag === "string" ? tag : tag.label))
-                        : []
-                      )
-                        .slice(0, 6)
-                        .map((tag) => (
-                          <span
-                            key={tag}
-                            className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-white/78"
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </article>
-
-            <aside className="rounded-[34px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.03))] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.22)]">
-              <div className="text-[11px] uppercase tracking-[0.22em] text-fuchsia-200/80">
-                Why this area feels different
-              </div>
-              <div className="mt-3 text-3xl font-semibold tracking-tight text-white">
-                This page is the curated Lovora lineup.
-              </div>
-              <p className="mt-4 text-sm leading-7 text-white/65">
-                Built-in characters should feel clear, polished, and easy to trust.
-                This layout gives them more room and a cleaner hierarchy.
-              </p>
-
-              <div className="mt-6 space-y-3">
-                <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
-                  <div className="text-[11px] uppercase tracking-[0.18em] text-white/42">Use case</div>
-                  <div className="mt-2 text-sm leading-7 text-white/72">
-                    Best for users who want to start fast without building their own character first.
-                  </div>
-                </div>
-                <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
-                  <div className="text-[11px] uppercase tracking-[0.18em] text-white/42">Positioning</div>
-                  <div className="mt-2 text-sm leading-7 text-white/72">
-                    Lovora-managed characters stay separate from public community cards and private user drafts.
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-6 flex flex-col gap-3">
-                <Link
-                  href={`/characters/${featured.slug}`}
-                  className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-center text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
-                >
-                  Open featured card
-                </Link>
-                <Link
-                  href={`/chat/${featured.slug}`}
-                  className="rounded-full bg-white px-5 py-3 text-center text-sm font-medium text-black transition hover:opacity-90"
-                >
-                  Start featured chat
-                </Link>
-              </div>
-            </aside>
-          </section>
-        ) : null}
-
-        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-          {rest.map((character) => {
-            const tagLabels = Array.isArray(character.tags)
-              ? character.tags.map((tag) =>
-                  typeof tag === "string" ? tag : tag.label,
-                )
-              : [];
-
-            return (
-              <article
-                key={character.slug}
-                className="group overflow-hidden rounded-[30px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.05),rgba(255,255,255,0.02))] shadow-[0_22px_70px_rgba(0,0,0,0.22)] transition duration-300 hover:-translate-y-1 hover:border-white/18 hover:shadow-[0_30px_90px_rgba(0,0,0,0.3)]"
-              >
-                <div className="relative">
-                  <Image
-                    src={character.image}
-                    alt={character.name}
-                    width={1200}
-                    height={900}
-                    className="h-72 w-full object-contain bg-black/30 object-center transition duration-500 group-hover:scale-[1.03]"
-                  />
-                  <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(5,8,22,0.7),transparent_42%)]" />
-                  <div className="absolute left-4 top-4 flex flex-wrap gap-2">
-                    <span className="rounded-full border border-white/10 bg-black/40 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-white/80 backdrop-blur">
-                      Ready-made
-                    </span>
-                    <span className="rounded-full border border-fuchsia-400/25 bg-fuchsia-400/15 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-fuchsia-100 backdrop-blur">
-                      Locked
-                    </span>
-                  </div>
-                  <div className="absolute inset-x-0 bottom-0 p-4">
-                    <div className="rounded-[24px] border border-white/10 bg-black/30 p-4 backdrop-blur">
-                      <div className="text-[11px] uppercase tracking-[0.18em] text-white/40">
-                        Character card
-                      </div>
-                      <div className="mt-2 text-xl font-semibold tracking-tight text-white">
-                        {character.name}
-                      </div>
-                      <p className="mt-2 line-clamp-2 text-sm leading-6 text-white/68">
-                        {character.headline}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="text-[11px] uppercase tracking-[0.18em] text-white/38">
-                        {character.role}
-                      </div>
-                      <h3 className="mt-2 text-xl font-semibold tracking-tight text-white">
-                        {character.name}
-                      </h3>
-                    </div>
-                    <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-cyan-100">
-                      ready
-                    </span>
-                  </div>
-
-                  <p className="mt-4 line-clamp-3 text-sm leading-7 text-white/70">
-                    {character.description}
-                  </p>
-
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {tagLabels.slice(0, 6).map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-white/72"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/8 pt-4">
-                    <div className="text-xs text-white/40">
-                      Built and managed by Lovora
-                    </div>
-                    <div className="flex gap-2">
-                      <Link
-                        href={`/characters/${character.slug}`}
-                        className="rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
-                      >
-                        View
-                      </Link>
-                      <Link
-                        href={`/chat/${character.slug}`}
-                        className="rounded-full bg-white px-4 py-2 text-sm font-medium text-black transition hover:opacity-90"
-                      >
-                        Chat
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+        <CharacterListGrid
+          items={characterCards}
+          emptyEyebrow="Professional collection"
+          emptyTitle="No professional characters yet"
+          emptyDescription="Admin-selected public characters will appear here once they are promoted into the professional lineup."
+        />
       </div>
     </main>
   );

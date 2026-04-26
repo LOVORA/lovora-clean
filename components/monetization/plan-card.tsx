@@ -75,7 +75,9 @@ export default function PlanCard({
           Yearly
         </div>
         <div className="mt-2 text-xl font-semibold text-white">{plan.yearlyPrice}</div>
-        <div className="mt-1 text-sm text-white/52">Pay yearly and save 30%</div>
+        <div className="mt-1 text-sm text-white/52">
+          {plan.id === "free" ? "No yearly billing needed" : "Pay yearly and save compared to monthly"}
+        </div>
       </div>
 
       <div className="mt-5 rounded-[22px] border border-white/10 bg-black/20 px-4 py-3">

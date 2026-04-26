@@ -24,21 +24,51 @@ export type BaseCharacterListItem = {
   originLabel?: string | null;
   storySummary?: string | null;
   source?: "custom" | "community" | "professional";
+  builtInCharacterSlug?: string | null;
+  customCharacterId?: string | null;
+  detailHrefOverride?: string | null;
   chatHref?: string | null;
+  initialFavorited?: boolean;
+  favoriteCount?: number;
+  creatorName?: string | null;
+  creatorHref?: string | null;
+  likeCount?: number;
+  chatCount?: number;
+  popularityScore?: number;
+  qualityScore?: number;
+  isFeatured?: boolean;
+  isFreeLocked?: boolean;
+  collectionIds?: string[];
 };
 
 export type CharacterListCardView = {
   id: string;
   slug: string;
   name: string;
+  updatedAt: string | null;
   ageLabel: string;
   originLabel: string;
   storySummary: string;
   imageUrl: string | null;
   source: "custom" | "community" | "professional";
+  builtInCharacterSlug: string | null;
+  customCharacterId: string | null;
   chatHref: string;
+  detailHref: string;
   isLegacyAnime: boolean;
   deleteCharacterId: string;
+  initialFavorited: boolean;
+  favoriteCount: number;
+  creatorName: string;
+  creatorHref: string;
+  likeCount: number;
+  chatCount: number;
+  popularityScore: number;
+  qualityScore: number;
+  isFeatured: boolean;
+  isFreeLocked: boolean;
+  collectionIds: string[];
+  visibilityLabel: string;
 };
 
 function safeString(value: unknown): string {
@@ -98,18 +128,47 @@ export function mapCharacterListItemToCardView(
     id: item.id,
     slug: item.slug,
     name: presented.title || item.name,
+    updatedAt: item.updatedAt ?? null,
     ageLabel,
     originLabel,
     storySummary,
     imageUrl: item.primaryImageUrl ?? null,
     source: item.source ?? "custom",
+    builtInCharacterSlug: item.builtInCharacterSlug ?? null,
+    customCharacterId: item.customCharacterId ?? (item.source !== "professional" ? item.id : null),
     chatHref:
       item.chatHref ??
       ((item.source ?? "custom") === "professional"
         ? `/chat/${item.slug}`
         : `/chat/custom/${item.slug}`),
+    detailHref:
+      item.detailHrefOverride ??
+      ((item.source ?? "custom") === "professional"
+        ? `/characters/${item.slug}`
+        : (item.source ?? "custom") === "community"
+          ? `/community/${item.slug}`
+          : `/my-characters/${item.slug}`),
     isLegacyAnime,
     deleteCharacterId: item.id,
+    initialFavorited: item.initialFavorited === true,
+    favoriteCount: typeof item.favoriteCount === "number" ? item.favoriteCount : 0,
+    creatorName: safeString(item.creatorName),
+    creatorHref: safeString(item.creatorHref),
+    likeCount: typeof item.likeCount === "number" ? item.likeCount : 0,
+    chatCount: typeof item.chatCount === "number" ? item.chatCount : 0,
+    popularityScore: typeof item.popularityScore === "number" ? item.popularityScore : 0,
+    qualityScore: typeof item.qualityScore === "number" ? item.qualityScore : 0,
+    isFeatured: item.isFeatured === true,
+    isFreeLocked: item.isFreeLocked === true,
+    collectionIds: Array.isArray(item.collectionIds) ? item.collectionIds : [],
+    visibilityLabel:
+      (item.source ?? "custom") === "custom"
+        ? item.visibility === "public"
+          ? "Public"
+          : "Private"
+        : (item.source ?? "custom") === "community"
+          ? "Community"
+          : "Professional",
   };
 }
 

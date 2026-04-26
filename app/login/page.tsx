@@ -1,13 +1,39 @@
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import Link from "next/link";
+import LovoraLogo from "@/components/brand/lovora-logo";
 import LoginForm from "@/components/auth/login-form";
+import { sanitizeNextPath } from "@/lib/navigation";
+import { createClient } from "@/lib/supabase/server";
 
-export default function LoginPage() {
+type LoginPageProps = {
+  searchParams?: Promise<{
+    next?: string;
+    redirectTo?: string;
+  }>;
+};
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const params = (await searchParams) ?? {};
+  const nextPath = sanitizeNextPath(params.next ?? params.redirectTo ?? "/my-characters");
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (user) {
+    redirect(nextPath);
+  }
+
   return (
     <div className="mx-auto flex min-h-[calc(100vh-120px)] w-full max-w-6xl flex-col justify-center gap-10 px-4 py-12 md:flex-row md:items-center md:gap-16">
       <section className="max-w-xl space-y-6">
-        <div className="inline-flex items-center rounded-full border border-white/10 bg-white/5 px-4 py-1 text-xs uppercase tracking-[0.25em] text-white/60">
-          Lovora Access
-        </div>
+        <LovoraLogo
+          className="gap-0"
+          imageClassName="h-16 w-[210px]"
+          subtitle="Account access"
+          priority
+        />
 
         <div className="space-y-4">
           <h1 className="text-4xl font-semibold tracking-tight text-white md:text-5xl">
@@ -61,6 +87,11 @@ export default function LoginPage() {
         <Suspense fallback={<div className="text-sm text-white/60">Loading login...</div>}>
           <LoginForm />
         </Suspense>
+        <div className="mt-6 flex flex-wrap gap-4 text-xs uppercase tracking-[0.18em] text-white/45">
+          <Link href="/policies" className="transition hover:text-white">
+            Policies
+          </Link>
+        </div>
       </section>
     </div>
   );

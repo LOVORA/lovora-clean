@@ -36,6 +36,17 @@ import {
   buildScenarioQuestionDiscipline,
 } from "@/lib/chat/scenario-truth";
 import { buildSharedChatPrompt } from "@/lib/chat/shared-composer";
+import {
+  buildSharedDerivedRoleplayState,
+  buildRoleplayContract as buildCoreRoleplayContract,
+} from "@/lib/chat/roleplay-contract";
+import {
+  buildRelationshipDirectiveLines,
+  evolveRelationshipState,
+  getRelationshipState,
+  saveRelationshipState,
+  type CharacterRelationshipState,
+} from "@/lib/relationship-meter";
 import { getCustomCharacterVisibility } from "@/lib/character-admin";
 import { normalizeVisibleHeadline } from "@/lib/custom-character-copy";
 import { buildMonetizationSnapshot } from "@/lib/monetization";
@@ -43,6 +54,7 @@ import {
   buildMessageLimitPayload,
   countMonthlyUserMessages,
 } from "@/lib/monetization-usage";
+import { applyRateLimit, readClientIp } from "@/lib/rate-limit";
 import {
   buildConversationalGuardrails,
   buildConsentAndPacingDirectives,
@@ -102,7 +114,7 @@ import {
   type UserRecognitionContract,
 } from "@/lib/user-recognition";
 
-const MAX_REPLY_TOKENS = 700;
+const MAX_REPLY_TOKENS = 950;
 const MAX_CONTEXT_MESSAGES = 36;
 
 type ChatRole = "user" | "assistant";
@@ -1074,6 +1086,19 @@ function normalizeIntimacyOverride(
 
 function buildCharacterIntimacyProfileForCustom(
   character: CharacterInput,
+  signatureBias?: {
+    eroticCadence?: string;
+    pursuitStyle?: string;
+    restraintStyle?: string;
+    confessionStyle?: string;
+    verbalHeatStyle?: string;
+    permissionRhythm?: string;
+    intimacyInitiativeBias?: string;
+    jealousyMode?: string;
+    possessivenessMode?: string;
+    softnessExpression?: string;
+    appetiteExpression?: string;
+  },
 ): CharacterIntimacyProfile {
   const studio = getStudioData(character.payload);
   const structuredNotes = getStructuredNotes(character.payload);
@@ -1106,6 +1131,7 @@ function buildCharacterIntimacyProfileForCustom(
     ],
     coreVibes: studio.coreVibes,
     notes: structuredNotes,
+    ...signatureBias,
     override: intimacyOverride,
   });
 }
@@ -1202,6 +1228,20 @@ function normalizeHumanRealismOverride(
 
 function buildHumanRealismProfileForCustom(
   character: CharacterInput,
+  signatureBias?: {
+    eroticCadence?: string;
+    pursuitStyle?: string;
+    restraintStyle?: string;
+    confessionStyle?: string;
+    verbalHeatStyle?: string;
+    vulnerabilityStyle?: string;
+    permissionRhythm?: string;
+    intimacyInitiativeBias?: string;
+    jealousyMode?: string;
+    possessivenessMode?: string;
+    softnessExpression?: string;
+    appetiteExpression?: string;
+  },
 ): HumanRealismProfile {
   const studio = getStudioData(character.payload);
   const structuredNotes = getStructuredNotes(character.payload);
@@ -1267,11 +1307,98 @@ function buildHumanRealismProfileForCustom(
     ].filter(Boolean),
     coreVibes: studio.coreVibes,
     notes: structuredNotes,
+    ...signatureBias,
     override: {
       ...realismAdjustment,
       ...realismOverride,
     },
   });
+}
+
+type CustomDerivedRoleplayState = ReturnType<typeof buildCustomDerivedRoleplayState>;
+
+function buildCustomDerivedRoleplayState(
+  character: CharacterInput,
+  messages: MessageInput[],
+  memoryState?: ConversationMemoryState | null,
+) {
+  const scenarioPack = getScenarioPack(character.payload);
+  const selectionCompiler = buildSelectionCompilerOutputFromCustomCharacterSource({
+    name: character.name,
+    archetype: character.archetype ?? "",
+    headline: character.headline ?? "",
+    scenario: character.scenario ?? null,
+    payload: character.payload ?? {},
+  });
+  const signatureBias = {
+    eroticCadence: selectionCompiler.constitutionProfile.eroticCadence,
+    pursuitStyle: selectionCompiler.constitutionProfile.pursuitStyle,
+    restraintStyle: selectionCompiler.constitutionProfile.restraintStyle,
+    confessionStyle: selectionCompiler.constitutionProfile.confessionStyle,
+    verbalHeatStyle: selectionCompiler.constitutionProfile.verbalHeatStyle,
+    vulnerabilityStyle: selectionCompiler.constitutionProfile.vulnerabilityStyle,
+    permissionRhythm: selectionCompiler.constitutionProfile.permissionRhythm,
+    intimacyInitiativeBias:
+      selectionCompiler.constitutionProfile.intimacyInitiativeBias,
+    jealousyMode: selectionCompiler.constitutionProfile.jealousyMode,
+    possessivenessMode: selectionCompiler.constitutionProfile.possessivenessMode,
+    softnessExpression: selectionCompiler.constitutionProfile.softnessExpression,
+    appetiteExpression: selectionCompiler.constitutionProfile.appetiteExpression,
+  };
+  const intimacyProfile = buildCharacterIntimacyProfileForCustom(
+    character,
+    signatureBias,
+  );
+  const humanRealismProfile = buildHumanRealismProfileForCustom(
+    character,
+    signatureBias,
+  );
+  const lastIntent = classifyLastUserIntent(messages);
+  const intimacyDecision = buildIntimacyGateDecision({
+    messages,
+    memoryState,
+    profile: intimacyProfile,
+    lastUserIntent: lastIntent,
+  });
+  const derivedRuntime = buildSharedDerivedRoleplayState({
+    messageCount: messages.filter(
+      (message) => message.role === "assistant" || message.role === "user",
+    ).length,
+    memoryState,
+    intimacyDecision,
+    lastIntent,
+    openingBenchmark: character.greeting,
+    openingSummary: scenarioPack.scenarioSummary,
+    openingBeat: scenarioPack.openingBeat,
+    setting: character.scenario?.setting,
+    relationshipToUser: character.scenario?.relationshipToUser,
+    sceneGoal: character.scenario?.sceneGoal,
+    openingState: character.scenario?.openingState,
+    roleFamily: character.scenario?.relationshipToUser,
+    defaultBand: "charged_adult",
+    signatureBias,
+    antiPatternHints: [
+      ...(memoryState?.patternState?.recurringPetNames ?? []),
+      ...(memoryState?.patternState?.recurringReassurancePhrases ?? []),
+      ...(memoryState?.patternState?.recurringQuestionEndings ?? []),
+      ...(memoryState?.patternState?.recurringFlirtCadence ?? []),
+      ...(memoryState?.patternState?.recurringHookTypes ?? []),
+      ...(memoryState?.patternState?.recurringInvitationPatterns ?? []),
+      ...(memoryState?.patternState?.recurringJealousyExpressions ?? []),
+      ...(memoryState?.patternState?.recurringRefusalStyles ?? []),
+    ],
+  });
+
+  return {
+    selectionCompiler,
+    scenarioPack,
+    signatureBias,
+    intimacyProfile,
+    humanRealismProfile,
+    lastIntent,
+    intimacyDecision,
+    derivedRuntime,
+  };
 }
 
 function buildAIDriftFilters(messages: MessageInput[]): string[] {
@@ -1678,32 +1805,28 @@ function buildSystemPrompt(
   liveTuning?: LiveTuningInput,
   replyFeedback?: ReplyFeedbackInput,
   recognitionContract?: UserRecognitionContract,
+  hiddenRelationshipState?: CharacterRelationshipState | null,
+  precomputed?: CustomDerivedRoleplayState,
 ): string {
   const routeConfig = getOpenRouterRouteConfig();
   const identity = getIdentityData(character.payload);
   const studio = getStudioData(character.payload);
   const memorySeed = getMemorySeed(character.payload);
-  const scenarioPack = getScenarioPack(character.payload);
   const structuredNotes = getStructuredNotes(character.payload);
   const speechDNA = buildSpeechDNA(character.payload);
   const enginePrompt = clean(character.engine?.systemPrompt);
-  const selectionCompiler = buildSelectionCompilerOutputFromCustomCharacterSource({
-    name: character.name,
-    archetype: character.archetype ?? "",
-    headline: character.headline ?? "",
-    scenario: character.scenario ?? null,
-    payload: character.payload ?? {},
-  });
+  const resolvedDerived =
+    precomputed ?? buildCustomDerivedRoleplayState(character, messages, memoryState);
+  const {
+    selectionCompiler,
+    scenarioPack,
+    intimacyProfile,
+    humanRealismProfile,
+    intimacyDecision,
+    derivedRuntime,
+  } = resolvedDerived;
   const roleplayContract = selectionCompiler.roleplayCharacterContract;
   const roleplayPromptCompileResult = selectionCompiler.roleplayPromptCompileResult;
-  const intimacyProfile = buildCharacterIntimacyProfileForCustom(character);
-  const humanRealismProfile = buildHumanRealismProfileForCustom(character);
-  const intimacyDecision = buildIntimacyGateDecision({
-    messages,
-    memoryState,
-    profile: intimacyProfile,
-    lastUserIntent: classifyLastUserIntent(messages),
-  });
   const scenarioTruthProfile = selectionCompiler.scenarioTruthProfile;
   const relationshipGuidance = buildRelationshipRoleGuidance({
     name: character.name,
@@ -2054,6 +2177,43 @@ function buildSystemPrompt(
     replyFeedback,
     memoryState,
   );
+  const coreRoleplayContract = buildCoreRoleplayContract({
+    messageCount: messages.filter(
+      (message) => message.role === "assistant" || message.role === "user",
+    ).length,
+    openingBenchmark: character.greeting,
+    openingSummary: derivedRuntime.normalizedOpening.openingSummary,
+    openingBeat: derivedRuntime.normalizedOpening.openingBeat,
+    setting: character.scenario?.setting,
+    relationshipToUser: character.scenario?.relationshipToUser,
+    sceneGoal: character.scenario?.sceneGoal,
+    tone: character.scenario?.tone,
+    openingState: character.scenario?.openingState,
+    roleFamily: character.scenario?.relationshipToUser,
+    turnPhase: derivedRuntime.dynamicTurnPhase,
+    depthBand: derivedRuntime.dynamicDepthBand,
+    initiativePattern: selectionCompiler.constitutionProfile.initiativePattern,
+    conflictBehavior: selectionCompiler.constitutionProfile.conflictBehavior,
+    affectionStyle: selectionCompiler.constitutionProfile.affectionStyle,
+    paceOfWarmth: selectionCompiler.constitutionProfile.paceOfWarmth,
+    questionDiscipline: selectionCompiler.constitutionProfile.questionDiscipline,
+    eroticCadence: selectionCompiler.constitutionProfile.eroticCadence,
+    pursuitStyle: selectionCompiler.constitutionProfile.pursuitStyle,
+    restraintStyle: selectionCompiler.constitutionProfile.restraintStyle,
+    confessionStyle: selectionCompiler.constitutionProfile.confessionStyle,
+    dominanceExpression: selectionCompiler.constitutionProfile.dominanceExpression,
+    softnessExpression: selectionCompiler.constitutionProfile.softnessExpression,
+    verbalHeatStyle: selectionCompiler.constitutionProfile.verbalHeatStyle,
+    vulnerabilityStyle: selectionCompiler.constitutionProfile.vulnerabilityStyle,
+    possessionStyle: selectionCompiler.constitutionProfile.possessionStyle,
+    jealousyExpression: selectionCompiler.constitutionProfile.jealousyExpression,
+    permissionRhythm: selectionCompiler.constitutionProfile.permissionRhythm,
+    intimacyInitiativeBias: selectionCompiler.constitutionProfile.intimacyInitiativeBias,
+    appetiteExpression: selectionCompiler.constitutionProfile.appetiteExpression,
+    jealousyMode: selectionCompiler.constitutionProfile.jealousyMode,
+    possessivenessMode: selectionCompiler.constitutionProfile.possessivenessMode,
+    antiPatternHints: derivedRuntime.antiPatternHints,
+  });
 
   return buildSharedChatPrompt({
     characterName: character.name,
@@ -2073,6 +2233,9 @@ function buildSystemPrompt(
       "The character must feel like a specific person, not a bundle of traits.",
       "Respond with emotional coherence, situational awareness, and believable human rhythm.",
       "Do not overperform romance; let chemistry feel earned, textured, and responsive.",
+      ...(hiddenRelationshipState
+        ? buildRelationshipDirectiveLines(hiddenRelationshipState)
+        : []),
       ...roleplayContract.promptSummary,
       ...(studio.coreVibes.length > 0 ? [`Core vibe blend: ${studio.coreVibes.join(", ")}`] : []),
       ...(character.traitBadges && character.traitBadges.length > 0
@@ -2101,6 +2264,7 @@ function buildSystemPrompt(
         ? `Scene anchors to keep alive: ${scenarioPack.sceneAnchors.join(" | ")}`
         : "",
       liveScenario?.note ? `Live scene direction: ${liveScenario.note}` : "",
+      ...derivedRuntime.normalizedOpening.continuityLines,
     ].filter(Boolean),
     toneLines: [
       ...matureToneLines,
@@ -2135,6 +2299,7 @@ function buildSystemPrompt(
       content: truncate(msg.content, 120),
     })),
     responseDisciplineLines: [
+      ...coreRoleplayContract.responseDisciplineLines,
       ...(recognitionContract
         ? buildRecognitionPromptLines(recognitionContract)
         : []),
@@ -2149,9 +2314,13 @@ function buildSystemPrompt(
       "Use the saved opening beat and scenario spine as living continuity anchors instead of restarting chemistry from zero.",
       "Let implied history, offscreen life, or near-future consequences press on the moment when it feels natural.",
       "Do not speak in a neat assistant cadence. Use a natural human rhythm with selective directness and occasional restraint.",
-      "Keep replies natural and medium-length. Do not collapse into one-line dryness, but do not drift into polished over-explanation either.",
-      "Default length target is two or three sentences. Each sentence should do a job and move the scene.",
+      "Default to roleplay-first replies that feel lived in, scene-bound, and emotionally loaded rather than merely conversational.",
+      "Keep replies longer when the scene has pressure, chemistry, or emotional exposure. Do not collapse into one-line dryness unless the beat truly calls for it.",
+      "Default length target is three to five sentences, with each sentence either deepening atmosphere, revealing intent, shifting leverage, or moving the scene.",
       "Use simple, readable sentence shapes. Avoid ornate complexity, filler bridges, and decorative recap.",
+      "Let body language, gaze, distance, touch, silence, or room atmosphere appear when it helps the scene feel physically present.",
+      "Different relationship roles must feel different on the page. Do not let partner, rival, authority, stranger, or ex collapse into the same flirt voice.",
+      "Early replies should feel like a continuation of a specific scene at a specific hour, not a generic chat opener.",
       `Scene leadership style: ${selectionCompiler.constitutionProfile.sceneLeadership}.`,
       `Question discipline: ${selectionCompiler.constitutionProfile.questionDiscipline}.`,
       "If the user is vulnerable, respond with grounded emotional intelligence.",
@@ -2166,6 +2335,9 @@ function buildSystemPrompt(
       "Do not abandon the saved relationship, setting, scene goal, or tone just because the user sends a short or casual message.",
       "The current roleplay frame should stay active unless the conversation itself clearly evolves into a new beat.",
       "Even a short reply should leave behind one vivid trace of scene continuity.",
+      "The user should feel the character's specific role, current emotional state, and situational agenda inside every reply.",
+      `Current turn phase: ${derivedRuntime.dynamicTurnPhase}.`,
+      `Current depth band: ${derivedRuntime.dynamicDepthBand}.`,
       ...roleplayPromptCompileResult.recognizedUserMode,
       ...roleplayPromptCompileResult.canonicalOpeningMode,
       ...roleplayPromptCompileResult.openingDiscipline,
@@ -2220,7 +2392,10 @@ function buildSystemPrompt(
           ...roleplayPromptCompileResult.sceneDepth,
           ...roleplayPromptCompileResult.voiceEngine,
           ...roleplayPromptCompileResult.eroticDisposition,
+          ...roleplayPromptCompileResult.eroticSignature,
           ...roleplayPromptCompileResult.memoryAndContinuity,
+          ...roleplayPromptCompileResult.rhythmEngine,
+          ...roleplayPromptCompileResult.antiRepetition,
           ...roleplayPromptCompileResult.openingSummary,
           ...roleplayPromptCompileResult.openingBeat,
           ...roleplayPromptCompileResult.openingDiscipline,
@@ -2255,6 +2430,9 @@ function buildSystemPrompt(
         title: "EROTIC / INTIMACY DISPOSITION",
         lines: [
           ...roleplayPromptCompileResult.eroticDisposition,
+          ...roleplayPromptCompileResult.eroticSignature,
+          ...roleplayPromptCompileResult.rhythmEngine,
+          ...roleplayPromptCompileResult.antiRepetition,
           ...intimacyProfileLines,
           ...intimacyGateLines,
         ],
@@ -2336,12 +2514,40 @@ function buildSystemPrompt(
     ],
     enginePrompt: enginePrompt || buildFallbackSystemPrompt(character),
     selfCheckLines,
+    finalInstructionLines: coreRoleplayContract.finalInstructionLines,
   });
 }
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
+    const supabase = await createClient();
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !authUser) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 },
+      );
+    }
+
+    const ip = readClientIp(request.headers);
+    const limitCheck = await applyRateLimit({
+      client: supabase as never,
+      key: `chat:custom:${ip}`,
+      limit: 25,
+      windowSeconds: 60,
+    });
+
+    if (!limitCheck.allowed) {
+      return NextResponse.json(
+        { error: "Too many chat requests. Please slow down." },
+        { status: 429 },
+      );
+    }
     const conversationId =
       typeof body?.conversationId === "string" ? clean(body.conversationId) : "";
     const fallbackCharacter = normalizeCharacter(body?.character);
@@ -2368,6 +2574,7 @@ export async function POST(request: Request) {
     let serverContext:
       | Awaited<ReturnType<typeof loadOwnedCustomConversationContext>>
       | null = null;
+    let hiddenRelationshipState: CharacterRelationshipState | null = null;
 
     if (conversationId) {
       serverContext = await loadOwnedCustomConversationContext(conversationId);
@@ -2383,10 +2590,15 @@ export async function POST(request: Request) {
         serverContext.supabase as never,
         serverContext.userId,
       );
-      const messagesThisMonth = await countMonthlyUserMessages({
-        client: serverContext.supabase as never,
-        userId: serverContext.userId,
-      });
+      let messagesThisMonth = 0;
+      try {
+        messagesThisMonth = await countMonthlyUserMessages({
+          client: serverContext.supabase as never,
+          userId: serverContext.userId,
+        });
+      } catch (error) {
+        console.error("Custom chat reply usage check failed:", error);
+      }
       const monetization = buildMonetizationSnapshot({
         user: serverContext.user,
         usage: {
@@ -2397,6 +2609,29 @@ export async function POST(request: Request) {
           messagesThisMonth,
         },
       });
+
+      const payloadVisibility =
+        serverContext.character.payload &&
+        typeof serverContext.character.payload.visibility === "string"
+          ? clean(serverContext.character.payload.visibility)
+          : "";
+      const visibilityFlags = getCustomCharacterVisibility(serverContext.character.payload);
+
+      if (
+        monetization.currentPlan.id === "free" &&
+        (payloadVisibility !== "public" ||
+          (!visibilityFlags.showInCommunityList &&
+            !visibilityFlags.showInProfessionalList))
+      ) {
+        return NextResponse.json(
+          {
+            error: "PLAN_UPGRADE_REQUIRED",
+            message:
+              "Free plan access is limited to professional and public community characters.",
+          },
+          { status: 403 },
+        );
+      }
 
       if (monetization.messageLimit > 0 && monetization.usage.messagesThisMonth > monetization.messageLimit) {
         return NextResponse.json(buildMessageLimitPayload(monetization), {
@@ -2451,6 +2686,12 @@ export async function POST(request: Request) {
         openingState: serverContext.character.scenario?.openingState,
         userRole,
       });
+      hiddenRelationshipState = await getRelationshipState({
+        client: serverContext.supabase as never,
+        userId: serverContext.userId,
+        source: payloadVisibility === "public" ? "community" : "custom",
+        customCharacterId: serverContext.character.id ?? "",
+      }).catch(() => null);
     }
 
     if (!character) {
@@ -2475,6 +2716,11 @@ export async function POST(request: Request) {
       );
     }
 
+    const derivedState = buildCustomDerivedRoleplayState(
+      character,
+      promptMessages,
+      memoryState,
+    );
     const systemPrompt = buildSystemPrompt(
       character,
       promptMessages,
@@ -2484,6 +2730,8 @@ export async function POST(request: Request) {
       liveTuning,
       replyFeedback,
       recognitionContract,
+      hiddenRelationshipState,
+      derivedState,
     );
     const recentMessages = getRecentMessages(promptMessages, MAX_CONTEXT_MESSAGES);
 
@@ -2516,8 +2764,11 @@ export async function POST(request: Request) {
     }
 
     const routeConfig = getOpenRouterRouteConfig();
-    const humanRealismProfile = buildHumanRealismProfileForCustom(character);
-    const lastIntent = classifyLastUserIntent(recentMessages);
+    const {
+      humanRealismProfile,
+      lastIntent,
+      derivedRuntime,
+    } = derivedState;
     const shouldRewrite = shouldRunHumanRealismSecondPass({
       messages: recentMessages.map((message) => ({
         role: message.role,
@@ -2545,6 +2796,7 @@ export async function POST(request: Request) {
         profile: humanRealismProfile,
         routeConfig,
         memoryState,
+        depthBand: derivedRuntime.dynamicDepthBand,
       });
 
       try {
@@ -2570,6 +2822,9 @@ export async function POST(request: Request) {
     }
 
     let finalMemoryState = memoryState;
+    const latestUserMessage =
+      [...promptMessages].reverse().find((message) => message.role === "user")?.content ??
+      "";
 
     if (serverContext && conversationId) {
       try {
@@ -2699,6 +2954,21 @@ export async function POST(request: Request) {
 
         if (memoryPersistError) {
           throw new Error(memoryPersistError.message);
+        }
+
+        if (hiddenRelationshipState && latestUserMessage) {
+          const evolvedRelationshipState = evolveRelationshipState({
+            current: hiddenRelationshipState,
+            userMessage: latestUserMessage,
+            assistantReply: reply,
+            memoryState: finalMemoryState,
+          });
+
+          await saveRelationshipState({
+            client: serverContext.supabase as never,
+            userId: serverContext.userId,
+            state: evolvedRelationshipState,
+          });
         }
       } catch (error) {
         console.error("Custom memory persistence failed:", error);

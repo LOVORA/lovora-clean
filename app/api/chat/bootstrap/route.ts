@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { trackServerEvent } from "@/lib/analytics";
 import { getManagedBuiltInCharacterBySlug } from "@/lib/character-admin";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -237,6 +238,21 @@ export async function GET(request: Request) {
         messages = seededMessages ?? [];
       }
     }
+
+    await trackServerEvent({
+      eventName: "chat_opened",
+      userId: user.id,
+      pagePath: `/chat/${slug}`,
+      planId: typeof user.user_metadata?.subscription_plan === "string"
+        ? user.user_metadata.subscription_plan
+        : "free",
+      metadata: {
+        slug,
+        conversationId: conversation.id,
+        source: "professional",
+        firstOpen: !existingConversation,
+      },
+    });
 
     return NextResponse.json({
       ok: true,

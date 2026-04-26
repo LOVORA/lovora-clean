@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { trackServerEvent } from "@/lib/analytics";
 import { getCustomCharacterVisibility } from "@/lib/character-admin";
 import {
   createSupabaseStorageSigner,
@@ -7,6 +8,7 @@ import {
 } from "@/lib/character-image-assets";
 import { normalizeStoredMemoryState } from "@/lib/conversation-memory";
 import { createClient } from "@/lib/supabase/server";
+import { resolvePlanId } from "@/lib/monetization";
 import {
   buildRecognitionAwareGreeting,
   buildUserRecognitionContract,
@@ -14,7 +16,6 @@ import {
   getProfileDisplayName,
 } from "@/lib/user-recognition";
 import { resolveAccessibleCustomCharacterBySlug } from "@/lib/server/custom-character-ownership";
-import { generateScenarioOpeningPack } from "@/lib/chat/scenario-generation";
 
 type CharacterImageRow = {
   id?: string | null;
@@ -145,6 +146,33 @@ export async function GET(request: Request) {
       );
     }
 
+    const visibility = getCustomCharacterVisibility(characterRow.payload);
+    const payloadRecord =
+      characterRow.payload && typeof characterRow.payload === "object" && !Array.isArray(characterRow.payload)
+        ? (characterRow.payload as Record<string, unknown>)
+        : null;
+    const payloadVisibility =
+      typeof payloadRecord?.visibility === "string"
+        ? clean(payloadRecord.visibility)
+        : "";
+    const planId = resolvePlanId(user);
+
+    if (
+      planId === "free" &&
+      (payloadVisibility !== "public" ||
+        (!visibility.showInCommunityList && !visibility.showInProfessionalList))
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "PLAN_UPGRADE_REQUIRED",
+          message:
+            "Free plan access is limited to professional and public community characters.",
+        },
+        { status: 403 },
+      );
+    }
+
     const { data: existingConversation, error: existingConversationError } =
       await supabase
         .from("custom_conversations")
@@ -261,7 +289,7 @@ export async function GET(request: Request) {
         : typeof characterRow.preview_message === "string"
           ? clean(characterRow.preview_message)
           : "";
-    let openingPack = {
+    const openingPack = {
       scenarioSummary: storedScenarioSummary,
       openingBeat: storedOpeningBeat,
       greeting: typeof characterRow.greeting === "string" ? clean(characterRow.greeting) : "",
@@ -272,78 +300,6 @@ export async function GET(request: Request) {
 
     if (!openingPack.greeting && typeof characterRow.greeting === "string") {
       openingPack.greeting = clean(characterRow.greeting);
-    }
-
-    if (messages.length === 0 && !storedOpeningPack.greeting) {
-      const openRouterApiKey = process.env.OPENROUTER_API_KEY?.trim();
-      if (openRouterApiKey) {
-        try {
-          const metadata = toRecord(payload.metadata);
-          const sceneProfile = toRecord(metadata.sceneProfile);
-          const identity = toRecord(payload.identity);
-          const customNotes = toRecord(payload.customNotes);
-
-          openingPack = await generateScenarioOpeningPack({
-            apiKey: openRouterApiKey,
-            characterName: clean(characterRow.name),
-            archetype: typeof characterRow.archetype === "string" ? characterRow.archetype : "",
-            description:
-              typeof characterRow.description === "string" ? characterRow.description : "",
-            backstory:
-              typeof characterRow.backstory === "string" ? characterRow.backstory : "",
-            setting:
-              typeof scenario.setting === "string"
-                ? scenario.setting
-                : typeof sceneProfile.setting === "string"
-                  ? sceneProfile.setting
-                  : "",
-            relationshipToUser:
-              typeof scenario.relationshipToUser === "string"
-                ? scenario.relationshipToUser
-                : "",
-            sceneGoal:
-              typeof scenario.sceneGoal === "string" ? scenario.sceneGoal : "",
-            tone: typeof scenario.tone === "string" ? scenario.tone : "",
-            openingState:
-              typeof scenario.openingState === "string" ? scenario.openingState : "",
-            customScenario:
-              typeof payload.customScenario === "string" ? payload.customScenario : "",
-            userRole:
-              typeof customNotes["User role"] === "string"
-                ? clean(customNotes["User role"] as string)
-                : "",
-            tags: Array.isArray(characterRow.tags)
-              ? characterRow.tags.filter(
-                  (tag): tag is string => typeof tag === "string" && clean(tag).length > 0,
-                )
-              : [],
-            identityHints: [
-              typeof identity.age === "string" ? identity.age : "",
-              typeof identity.region === "string" ? identity.region : "",
-              typeof identity.genderPresentation === "string"
-                ? identity.genderPresentation
-                : "",
-            ],
-            recognitionHints: [
-              typeof scenario.relationshipToUser === "string"
-                ? scenario.relationshipToUser
-                : "",
-              typeof customNotes["Relationship dynamic"] === "string"
-                ? clean(customNotes["Relationship dynamic"] as string)
-                : "",
-              profileDisplayName ? `User display name: ${profileDisplayName}` : "",
-            ],
-            existingGreeting:
-              typeof characterRow.greeting === "string" ? characterRow.greeting : "",
-            existingPreviewMessage:
-              typeof characterRow.preview_message === "string"
-                ? characterRow.preview_message
-                : "",
-          });
-        } catch {
-          // Fall back to the stored local opening content.
-        }
-      }
     }
 
     const openingGreeting = buildRecognitionAwareGreeting({
@@ -444,6 +400,20 @@ export async function GET(request: Request) {
         },
       },
     };
+
+    await trackServerEvent({
+      eventName: "chat_opened",
+      userId: user.id,
+      pagePath: `/chat/custom/${slug}`,
+      planId,
+      metadata: {
+        slug,
+        characterId: characterRow.id,
+        source: "custom",
+        firstOpen: !existingConversation,
+        publicCharacter: payloadVisibility === "public",
+      },
+    });
 
     return NextResponse.json({
       ok: true,

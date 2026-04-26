@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from "lucide-react";
 
+import ReportCharacterButton from "@/components/moderation/report-character-button";
 import { createMyCustomCharacter, type CharacterDraftInput } from "@/lib/account";
 import { CHARACTER_IMAGES_BUCKET } from "@/lib/image-storage";
 import { supabase } from "@/lib/supabase";
@@ -649,6 +650,14 @@ export default function PublicCharacterDetailPage() {
                 your own locked long-term character for chat.
               </p>
             </div>
+            {character ? (
+              <div className="mt-4">
+                <ReportCharacterButton
+                  customCharacterId={character.id}
+                  pagePath={`/characters/public/${shareId}`}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
       </section>

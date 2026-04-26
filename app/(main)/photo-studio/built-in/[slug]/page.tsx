@@ -1,4 +1,3 @@
-import AuthGuard from "@/components/auth/auth-guard";
 import { IdentityLockedPhotoStudio } from "@/components/characters/identity-locked-photo-studio";
 import { getManagedBuiltInCharacterBySlug } from "@/lib/character-admin";
 import {
@@ -8,6 +7,7 @@ import {
 } from "@/lib/character-image-assets";
 import { buildPromptInputFromBuiltInCharacter } from "@/lib/character-image-prompt-input";
 import { createClient } from "@/lib/supabase/server";
+import { requireAuthPage } from "@/lib/server/require-auth-page";
 import { notFound } from "next/navigation";
 
 type PageProps = {
@@ -18,15 +18,14 @@ type PageProps = {
 
 export default async function BuiltInPhotoStudioPage({ params }: PageProps) {
   const { slug } = await params;
-  const supabase = await createClient();
+  const auth = await requireAuthPage(`/photo-studio/built-in/${slug}`);
+  const supabase = auth.supabase ?? (await createClient());
   const character = await getManagedBuiltInCharacterBySlug(supabase as never, slug);
 
   if (!character || !character.adminVisibility.showInPhotoStudio) {
     notFound();
   }
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = auth.user;
 
   const { data: imageRowsRaw } = user
     ? await supabase
@@ -89,49 +88,47 @@ export default async function BuiltInPhotoStudioPage({ params }: PageProps) {
     resolvedGalleryImages.find((image) => image.resolvedUrl)?.resolvedUrl ?? null;
 
   return (
-    <AuthGuard>
-      <IdentityLockedPhotoStudio
-        source={{
-          kind: "built-in",
-          sourceLabel: "professional",
-          characterId: character.slug,
-          characterSlug: character.slug,
-          characterName: character.name,
-          baseImageUrl: primaryImage?.resolvedUrl ?? character.image,
-          latestGalleryImageUrl,
-          promptInput: buildPromptInputFromBuiltInCharacter(character),
-          collectionHref: `/collection/${character.slug}`,
-          backHref: `/characters/${character.slug}`,
-          backLabel: "Back to character",
-          quickLinks: [
-            {
-              id: "studio-home",
-              label: "Photo Studio Home",
-              href: "/photo-studio",
-              subtitle: "Pick another started-conversation character.",
-            },
-            {
-              id: "chat",
-              label: "Open Chat",
-              href: `/chat/${character.slug}`,
-              subtitle: "Return to the live conversation thread.",
-            },
-            {
-              id: "archive",
-              label: "Character Collection",
-              href: `/collection/${character.slug}`,
-              subtitle: "Review this character archive.",
-            },
-            {
-              id: "studio-current",
-              label: "Active Studio",
-              href: `/photo-studio/built-in/${character.slug}`,
-              active: true,
-              subtitle: "Current professional character studio shell.",
-            },
-          ],
-        }}
-      />
-    </AuthGuard>
+    <IdentityLockedPhotoStudio
+      source={{
+        kind: "built-in",
+        sourceLabel: "professional",
+        characterId: character.slug,
+        characterSlug: character.slug,
+        characterName: character.name,
+        baseImageUrl: primaryImage?.resolvedUrl ?? character.image,
+        latestGalleryImageUrl,
+        promptInput: buildPromptInputFromBuiltInCharacter(character),
+        collectionHref: `/collection/${character.slug}`,
+        backHref: `/characters/${character.slug}`,
+        backLabel: "Back to character",
+        quickLinks: [
+          {
+            id: "studio-home",
+            label: "Photo Studio Home",
+            href: "/photo-studio",
+            subtitle: "Pick another started-conversation character.",
+          },
+          {
+            id: "chat",
+            label: "Open Chat",
+            href: `/chat/${character.slug}`,
+            subtitle: "Return to the live conversation thread.",
+          },
+          {
+            id: "archive",
+            label: "Character Collection",
+            href: `/collection/${character.slug}`,
+            subtitle: "Review this character archive.",
+          },
+          {
+            id: "studio-current",
+            label: "Active Studio",
+            href: `/photo-studio/built-in/${character.slug}`,
+            active: true,
+            subtitle: "Current professional character studio shell.",
+          },
+        ],
+      }}
+    />
   );
 }

@@ -6,6 +6,12 @@ import { usePathname } from "next/navigation";
 const ADMIN_LINKS = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/characters", label: "Characters" },
+  { href: "/admin/reports", label: "Reports" },
+  { href: "/admin/subscriptions", label: "Subscriptions" },
+  { href: "/admin/users", label: "Users" },
+  { href: "/admin/feedback", label: "Feedback" },
+  { href: "/admin/system", label: "System" },
+  { href: "/admin/checklist", label: "Checklist" },
 ] as const;
 
 function cn(...classes: Array<string | false | null | undefined>) {

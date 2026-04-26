@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useAccountSession } from "@/components/auth/use-account-session";
 import {
   buildStudioAvatarPromptInput,
   buildStudioImagePromptSummary,
@@ -19,6 +20,11 @@ import {
   type CharacterImageSafetyInput,
   type ImageProvider,
 } from "@/lib/image-provider";
+import { notifyAccountSessionRefresh } from "@/lib/account-session-events";
+import {
+  CREATE_PREVIEW_REROLL_TOKEN_COST,
+  hasEnoughTokens,
+} from "@/lib/token-balance";
 
 type UseAvatarGenerationArgs = {
   form: StudioFormState;
@@ -56,6 +62,12 @@ export function useAvatarGeneration({
   const [lastAvatarNegativePrompt, setLastAvatarNegativePrompt] = useState<
     string | null
   >(null);
+  const {
+    loading: accountLoading,
+    user,
+    tokenBalance,
+    createPreviewRerollCost,
+  } = useAccountSession();
 
   function clearAvatarPreview() {
     setGeneratedAvatarUrl(null);
@@ -225,6 +237,37 @@ export function useAvatarGeneration({
       return;
     }
 
+    const previewRefreshCost =
+      createPreviewRerollCost || CREATE_PREVIEW_REROLL_TOKEN_COST;
+    const shouldChargePreviewRefresh = Boolean(generatedAvatarUrl);
+
+    if (shouldChargePreviewRefresh && accountLoading) {
+      setBanner({
+        type: "error",
+        message: "Hold on a second while we verify your token balance.",
+      });
+      return;
+    }
+
+    if (shouldChargePreviewRefresh && !user?.id) {
+      setBanner({
+        type: "error",
+        message: "Sign in to refresh this preview.",
+      });
+      return;
+    }
+
+    if (
+      shouldChargePreviewRefresh &&
+      !hasEnoughTokens(tokenBalance, previewRefreshCost)
+    ) {
+      setBanner({
+        type: "error",
+        message: `You need ${previewRefreshCost} tokens to refresh this preview.`,
+      });
+      return;
+    }
+
     setAvatarGenerating(true);
     setAvatarResultMessage(null);
     setAvatarQueuedExternalJobId(null);
@@ -265,6 +308,10 @@ export function useAvatarGeneration({
         generationProfile: "identity_locked_avatar",
         qualityTier: "max",
         referenceStrategy: "single_avatar_lock",
+        userId: shouldChargePreviewRefresh ? user?.id ?? undefined : undefined,
+        tokenChargeType: shouldChargePreviewRefresh
+          ? "character_preview_reroll"
+          : undefined,
       });
 
       if (!result.ok) {
@@ -293,6 +340,9 @@ export function useAvatarGeneration({
         setGeneratedAvatarUrl(result.imageUrl);
         setAvatarJobStatus("completed");
         setAvatarResultMessage("Avatar image is ready.");
+        if (shouldChargePreviewRefresh) {
+          notifyAccountSessionRefresh();
+        }
         setBanner({
           type: "success",
           message:

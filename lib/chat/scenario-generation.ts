@@ -185,7 +185,8 @@ export async function generateScenarioOpeningPack(
 
   const userPrompt = [
     "Create a richer opening pack for a fictional one-on-one roleplay character.",
-    "Use the provided scenario fields as anchors, but expand them into a more cinematic, emotionally believable opening.",
+    "Use the provided scenario fields as hard anchors: improve texture, pressure, and specificity without replacing the user's selected choices.",
+    "Preserve the selected setting, relationship, scene goal, tone, opening state, identity hints, and user role.",
     "Make it feel like a living scene, not a generic romantic setup.",
     "The first line must feel like the user is already dropped into the scene.",
     "Include more story specificity: scene pressure, an implied offscreen context, and a sharper reason this exact moment matters now.",
@@ -195,6 +196,8 @@ export async function generateScenarioOpeningPack(
     "Rules:",
     "- same fictional adult character",
     "- grounded and emotionally believable",
+    "- preserve user selections; do not invent a different premise, job, relationship, setting, or role dynamic",
+    "- improve the chosen premise through more concrete stakes, sensory detail, and character-specific pressure",
     "- vary the scenario texture and avoid generic late-night flirt defaults",
     "- no assistant, policy, or meta language",
     "- no markdown or code fences",

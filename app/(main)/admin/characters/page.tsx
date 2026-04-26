@@ -4,15 +4,14 @@ import { requireAdminPageAccess } from "@/lib/admin-auth";
 import {
   getCustomCharacterVisibility,
   listAdminCommunityCharacters,
-  listManagedBuiltInCharacters,
 } from "@/lib/character-admin";
 
 export default async function AdminCharactersPage() {
   const { supabase } = await requireAdminPageAccess();
-  const [professionalCharacters, communityCharacters] = await Promise.all([
-    listManagedBuiltInCharacters(supabase as never),
-    listAdminCommunityCharacters(supabase as never, 120),
-  ]);
+  const communityCharacters = await listAdminCommunityCharacters(supabase as never, 120);
+  const professionalCharacters = communityCharacters.filter((character) =>
+    getCustomCharacterVisibility(character.payload).showInProfessionalList,
+  );
 
   return (
     <main className="min-h-screen bg-[#050816] text-white">
@@ -40,7 +39,7 @@ export default async function AdminCharactersPage() {
                   Professional
                 </div>
                 <h2 className="mt-2 text-2xl font-semibold text-white">
-                  Built-in characters
+                  Selected professional lineup
                 </h2>
               </div>
               <div className="rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs uppercase tracking-[0.18em] text-white/55">
@@ -57,23 +56,30 @@ export default async function AdminCharactersPage() {
               </div>
               {professionalCharacters.map((character) => (
                 <div
-                  key={character.slug}
+                  key={character.id}
                   className="grid grid-cols-[1.2fr_1fr_1fr_auto] gap-3 border-b border-white/8 px-4 py-4 last:border-b-0"
                 >
                   <div>
                     <div className="text-sm font-medium text-white">{character.name}</div>
-                    <div className="mt-1 text-sm text-white/55">{character.role}</div>
+                    <div className="mt-1 text-sm text-white/55">{character.archetype}</div>
                   </div>
                   <div className="text-sm text-white/72">
-                    {character.adminVisibility.showInProfessionalList ? "Visible" : "Hidden"}
+                    {getCustomCharacterVisibility(character.payload).showInProfessionalList
+                      ? "Visible"
+                      : "Hidden"}
                   </div>
                   <div className="text-sm text-white/72">
-                    {character.adminVisibility.chatEnabled ? "Chat on" : "Chat off"} •{" "}
-                    {character.adminVisibility.showInPhotoStudio ? "Studio on" : "Studio off"}
+                    {getCustomCharacterVisibility(character.payload).chatEnabled
+                      ? "Chat on"
+                      : "Chat off"}{" "}
+                    •{" "}
+                    {getCustomCharacterVisibility(character.payload).showInPhotoStudio
+                      ? "Studio on"
+                      : "Studio off"}
                   </div>
                   <div>
                     <Link
-                      href={`/admin/characters/professional/${character.slug}`}
+                      href={`/admin/characters/community/${character.id}`}
                       className="rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
                     >
                       Edit
@@ -100,9 +106,10 @@ export default async function AdminCharactersPage() {
             </div>
 
             <div className="mt-5 overflow-hidden rounded-[24px] border border-white/10">
-              <div className="grid grid-cols-[1.2fr_1fr_1fr_auto] gap-3 border-b border-white/10 bg-black/20 px-4 py-3 text-[11px] uppercase tracking-[0.18em] text-white/42">
+              <div className="grid grid-cols-[1.2fr_1fr_1fr_1fr_auto] gap-3 border-b border-white/10 bg-black/20 px-4 py-3 text-[11px] uppercase tracking-[0.18em] text-white/42">
                 <div>Character</div>
                 <div>Public</div>
+                <div>Professional</div>
                 <div>Chat / Studio</div>
                 <div />
               </div>
@@ -116,7 +123,7 @@ export default async function AdminCharactersPage() {
                 return (
                   <div
                     key={character.id}
-                    className="grid grid-cols-[1.2fr_1fr_1fr_auto] gap-3 border-b border-white/8 px-4 py-4 last:border-b-0"
+                    className="grid grid-cols-[1.2fr_1fr_1fr_1fr_auto] gap-3 border-b border-white/8 px-4 py-4 last:border-b-0"
                   >
                     <div>
                       <div className="text-sm font-medium text-white">{character.name}</div>
@@ -125,6 +132,9 @@ export default async function AdminCharactersPage() {
                     <div className="text-sm text-white/72">
                       {payload.visibility === "public" ? "Public" : "Private"} •{" "}
                       {visibility.showInCommunityList ? "Listed" : "Hidden"}
+                    </div>
+                    <div className="text-sm text-white/72">
+                      {visibility.showInProfessionalList ? "Featured" : "Hidden"}
                     </div>
                     <div className="text-sm text-white/72">
                       {visibility.chatEnabled ? "Chat on" : "Chat off"} •{" "}

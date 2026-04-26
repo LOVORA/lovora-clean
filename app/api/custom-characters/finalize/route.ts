@@ -3,7 +3,13 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { revalidatePath } from "next/cache";
 
 import type { Database, Json } from "@/types/supabase";
+import { trackServerEvent } from "@/lib/analytics";
 import { generateScenarioOpeningPack } from "@/lib/chat/scenario-generation";
+import { apiError, apiOk } from "@/lib/api-response";
+import { getCustomCharacterVisibility, mergeCustomCharacterAdminPayload } from "@/lib/character-admin";
+import { resolvePlanId } from "@/lib/monetization";
+import { consumeToken, ensureMonthlyTokenBalance } from "@/lib/token-balance";
+import { CREATE_CHARACTER_TOKEN_COST } from "@/lib/token-costs";
 
 export const runtime = "nodejs";
 
@@ -286,10 +292,30 @@ export async function POST(request: NextRequest) {
     } = await supabase.auth.getUser();
 
     if (userError || !user) {
-      return NextResponse.json(
-        { ok: false, error: "Authentication required." },
-        { status: 401 },
-      );
+      return apiError({
+        status: 401,
+        error: "Authentication required.",
+        errorCode: "AUTH_REQUIRED",
+      });
+    }
+
+    const planId = resolvePlanId(user);
+    const tokenBalance = await ensureMonthlyTokenBalance({
+      client: supabase as never,
+      userId: user.id,
+      planId,
+    });
+
+    if (tokenBalance.balance < CREATE_CHARACTER_TOKEN_COST) {
+      return apiError({
+        status: 403,
+        error: `You need ${CREATE_CHARACTER_TOKEN_COST} tokens to create a character.`,
+        errorCode: "TOKEN_BALANCE_LOW",
+        details: {
+          tokenBalance: tokenBalance.balance,
+          createCharacterCost: CREATE_CHARACTER_TOKEN_COST,
+        },
+      });
     }
 
     const slug = await makeUniqueSlug(supabase, user.id, draft.name);
@@ -381,16 +407,38 @@ export async function POST(request: NextRequest) {
       memorySeeds: generatedOpening.memorySeeds,
     };
 
-    const mergedPayload = {
-      ...payloadRecord,
-      scenarioSummary: generatedOpening.scenarioSummary,
-      openingPack: openingPackPayload,
-      grokScenarioPack: {
-        ...openingPackPayload,
-        generatedAt: now,
-        source: "openrouter-grok",
+    const mergedPayload = mergeCustomCharacterAdminPayload({
+      payload: {
+        ...payloadRecord,
+        scenarioSummary: generatedOpening.scenarioSummary,
+        openingPack: openingPackPayload,
+        grokScenarioPack: {
+          ...openingPackPayload,
+          generatedAt: now,
+          source: "openrouter-grok",
+        },
       },
-    };
+      visibility:
+        payloadRecord.visibility === "public" || getCustomCharacterVisibility(payloadRecord).showInCommunityList
+          ? "public"
+          : "private",
+      publicShareId:
+        typeof payloadRecord.publicShareId === "string" ? payloadRecord.publicShareId : undefined,
+      publicTagline:
+        typeof payloadRecord.publicTagline === "string" ? payloadRecord.publicTagline : undefined,
+      publicTeaser:
+        typeof payloadRecord.publicTeaser === "string" ? payloadRecord.publicTeaser : undefined,
+      surfaceVisibility: {
+        showInCommunityList:
+          payloadRecord.visibility === "public" ||
+          getCustomCharacterVisibility(payloadRecord).showInCommunityList,
+        chatEnabled: getCustomCharacterVisibility(payloadRecord).chatEnabled,
+        showInChatsSidebar: getCustomCharacterVisibility(payloadRecord).showInChatsSidebar,
+        showInPhotoStudio: getCustomCharacterVisibility(payloadRecord).showInPhotoStudio,
+      },
+      adminFeatured:
+        isRecord(payloadRecord) && payloadRecord.adminFeatured === true,
+    });
 
     const insertPayload: Database["public"]["Tables"]["custom_characters"]["Insert"] = {
       user_id: user.id,
@@ -430,10 +478,11 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (insertError || !createdRow) {
-      return NextResponse.json(
-        { ok: false, error: insertError?.message || "Could not create character." },
-        { status: 500 },
-      );
+      return apiError({
+        status: 500,
+        error: insertError?.message || "Could not create character.",
+        errorCode: "CREATE_CHARACTER_INSERT_FAILED",
+      });
     }
 
     const createdCharacter = createdRow as CustomCharacterRow;
@@ -451,22 +500,58 @@ export async function POST(request: NextRequest) {
         .delete()
         .eq("id", createdCharacter.id)
         .eq("user_id", user.id);
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "Could not verify the new character after creation.",
-        },
-        { status: 500 },
-      );
+      return apiError({
+        status: 500,
+        error: "Could not verify the new character after creation.",
+        errorCode: "CREATE_CHARACTER_VERIFY_FAILED",
+      });
     }
 
     const verifiedCharacter = verifiedRow as CustomCharacterRow;
 
+    try {
+      await consumeToken({
+        client: supabase as never,
+        userId: user.id,
+        amount: CREATE_CHARACTER_TOKEN_COST,
+        reason: "character_create",
+        metadata: {
+          characterId: verifiedCharacter.id,
+          slug: verifiedCharacter.slug,
+          visibility:
+            typeof (mergedPayload as Record<string, unknown>).visibility === "string"
+              ? (mergedPayload as Record<string, unknown>).visibility
+              : "private",
+        },
+      });
+    } catch (error) {
+      await supabase
+        .from("custom_characters")
+        .delete()
+        .eq("id", verifiedCharacter.id)
+        .eq("user_id", user.id);
+
+      if (error instanceof Error && error.message.includes("TOKEN_BALANCE_LOW")) {
+        return apiError({
+          status: 403,
+          error: `You need ${CREATE_CHARACTER_TOKEN_COST} tokens to create a character.`,
+          errorCode: "TOKEN_BALANCE_LOW",
+        });
+      }
+
+      return apiError({
+        status: 500,
+        error: error instanceof Error ? error.message : "Token spend failed.",
+        errorCode: "CREATE_CHARACTER_TOKEN_CHARGE_FAILED",
+      });
+    }
+
     revalidatePath("/my-characters");
+    revalidatePath("/community");
+    revalidatePath("/");
     revalidatePath(`/chat/custom/${verifiedCharacter.slug}`);
 
-    const response = NextResponse.json({
-      ok: true,
+    const response = apiOk({
       character: mapCharacterRow(verifiedCharacter),
     });
 
@@ -477,6 +562,24 @@ export async function POST(request: NextRequest) {
         ...cookie.options,
       });
     }
+
+    const mergedPayloadVisibility =
+      typeof (mergedPayload as Record<string, unknown>).visibility === "string"
+        ? (mergedPayload as Record<string, unknown>).visibility
+        : "private";
+
+    await trackServerEvent({
+      eventName: "custom_character_created",
+      userId: user.id,
+      pagePath: "/create-character",
+      planId,
+      metadata: {
+        characterId: verifiedCharacter.id,
+        slug: verifiedCharacter.slug,
+        visibility: mergedPayloadVisibility as Json,
+        publishedToCommunity: mergedPayloadVisibility === "public",
+      },
+    });
 
     return response;
   } catch (error) {

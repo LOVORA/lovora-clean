@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { FormEvent, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ensureProfile } from "@/lib/account";
-import { supabase, sanitizeNextPath } from "@/lib/supabase";
+import InlineBanner from "@/components/ui/inline-banner";
+import { useToast } from "@/components/ui/toast-provider";
+import { fetchJson, getFriendlyNetworkErrorMessage } from "@/lib/api-client";
+import { sanitizeNextPath } from "@/lib/navigation";
 
 export default function SignUpForm() {
   const router = useRouter();
@@ -20,6 +22,7 @@ export default function SignUpForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const { pushToast } = useToast();
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,34 +36,33 @@ export default function SignUpForm() {
       const normalizedEmail = email.trim().toLowerCase();
       const normalizedName = displayName.trim();
 
-      const { data, error: signUpError } = await supabase.auth.signUp({
-        email: normalizedEmail,
-        password,
-        options: {
-          data: {
-            display_name: normalizedName,
-          },
-          emailRedirectTo:
-            typeof window !== "undefined"
-              ? `${window.location.origin}/login`
-              : undefined,
-        },
+      const payload = await fetchJson<{
+        ok: true;
+        user?: { id: string; email?: string };
+      }>("/api/auth/sign-up", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: normalizedName,
+          email: normalizedEmail,
+          password,
+        }),
       });
 
-      if (signUpError) {
-        throw new Error(signUpError.message || "Sign up failed.");
-      }
-
-      if (data.user && data.session) {
-        await ensureProfile(data.user);
+      if (payload.user?.id) {
+        pushToast({
+          tone: "success",
+          message: "Account created. Redirecting you into Lovora...",
+        });
         router.replace(nextPath);
         router.refresh();
         return;
       }
 
-      setInfo("Account created. Check your email and confirm your address.");
+      setInfo("Account created. Please sign in to continue.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create account.");
+      setError(getFriendlyNetworkErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -131,9 +133,9 @@ export default function SignUpForm() {
         ) : null}
 
         {info ? (
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+          <InlineBanner tone="success">
             {info}
-          </div>
+          </InlineBanner>
         ) : null}
 
         <button
@@ -157,4 +159,3 @@ export default function SignUpForm() {
     </div>
   );
 }
-

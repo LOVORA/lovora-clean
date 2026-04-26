@@ -2064,6 +2064,19 @@ function buildAdultLowerBodyCoverageContract(posePresetId: string) {
   return "implied nude only with elegant natural white lower-body coverage using soft white fabric, towel, bedding, bath foam, or bright foreground white light; coverage must blend into the scene organically and never read like a censor overlay";
 }
 
+function buildWardrobeSpecificityContract(outfitPreset: PhotoOutfitPreset | null) {
+  if (!outfitPreset) return null;
+
+  return [
+    `Wardrobe specificity: ${outfitPreset.outfit}.`,
+    `Fabric and fit must be visible: ${outfitPreset.description}.`,
+    `Silhouette read: ${outfitPreset.bodyLinePriority}.`,
+    `Color/material palette: ${outfitPreset.palette ?? "natural coordinated palette"}.`,
+    `Accessory styling: ${outfitPreset.accessoryVibe ?? "minimal believable accessories"}.`,
+    "This outfit must visibly differ from other presets through fabric texture, garment structure, coverage, and styling details.",
+  ].join(" ");
+}
+
 export function compilePhotoStudioSelection(args: {
   basePromptInput: CharacterImagePromptInput;
   form: ImageStudioFormState;
@@ -2171,6 +2184,7 @@ export function compilePhotoStudioSelection(args: {
     posePreset,
     shotRecipe,
   });
+  const wardrobeSpecificityContract = buildWardrobeSpecificityContract(outfitPreset);
 
   const promptInput: CharacterImagePromptInput = {
     ...args.basePromptInput,
@@ -2197,7 +2211,12 @@ export function compilePhotoStudioSelection(args: {
       ? adultExposure === "naked"
         ? "implied nude adult studio presentation with natural white lower-body coverage for the same locked fictional adult character"
         : "luxury bikini studio presentation for the same locked fictional adult character"
-      : outfitPreset?.outfit ?? args.basePromptInput.outfit,
+      : joinComma([
+          outfitPreset?.outfit ?? args.basePromptInput.outfit,
+          outfitPreset
+            ? `${outfitPreset.description}; ${outfitPreset.bodyLinePriority}; ${outfitPreset.palette ?? "cohesive realistic palette"}`
+            : null,
+        ]),
     environment: environmentPreset.environment,
     camera: normalizeReferenceCamera(
       joinComma([posePreset.camera, shotRecipe.cropDiscipline]),
@@ -2219,7 +2238,10 @@ export function compilePhotoStudioSelection(args: {
     backgroundIntent:
       visualCompatibility.backgroundIntent || args.basePromptInput.backgroundIntent,
     outfitIntent:
-      visualCompatibility.outfitIntent || args.basePromptInput.outfitIntent,
+      joinComma([
+        visualCompatibility.outfitIntent || args.basePromptInput.outfitIntent,
+        wardrobeSpecificityContract,
+      ]) || undefined,
     nudityMode: isAdultMode
       ? adultExposure === "naked"
         ? "implied_nude"
@@ -2257,6 +2279,7 @@ export function compilePhotoStudioSelection(args: {
       `pose lock cues: ${shotRecipe.variationBias.join(", ")}`,
       adultSeedGuidance,
       outfitPreset?.description,
+      wardrobeSpecificityContract,
       adultNaturalCoverageContract,
       ...visualCompatibility.promptAnchors,
       safetyGuardrail,
@@ -2290,6 +2313,7 @@ export function compilePhotoStudioSelection(args: {
         : outfitPreset
           ? `Outfit contract: ${outfitPreset.outfit}. Fabric, fit, silhouette, and coverage must stay readable at a glance.`
           : "Outfit contract: preserve the current avatar styling unless the new pose needs small wardrobe settling.",
+      wardrobeSpecificityContract,
       safetyGuardrail,
       "variation comes from pose, optional outfit shift, crop, and room styling instead of identity drift",
     ]),
@@ -2343,6 +2367,9 @@ export function compilePhotoStudioSelection(args: {
         args.basePromptInput.selectionPromptContract?.imageMood ??
         []),
       poseSummary ? `Pose mood remains readable: ${poseSummary}.` : "",
+      wardrobeSpecificityContract
+        ? `Wardrobe mood must be visually distinct: ${wardrobeSpecificityContract}`
+        : "",
     ]),
   };
 

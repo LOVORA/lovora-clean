@@ -2,8 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useAccountSession } from "@/components/auth/use-account-session";
 import { DEFAULT_CHARACTER_IMAGE_SAFETY } from "@/lib/character-image-prompt-input";
+import { notifyAccountSessionRefresh } from "@/lib/account-session-events";
 import {
   getDefaultImageProvider,
   requestImageGeneration,
@@ -17,7 +19,11 @@ import {
   buildImageStudioInitialState,
   resolveStudioSelection,
 } from "@/lib/photo-studio/resolver";
-import { supabase } from "@/lib/supabase";
+import {
+  hasEnoughTokens,
+  IMAGE_STUDIO_GENERATE_TOKEN_COST,
+  IMAGE_STUDIO_REROLL_TOKEN_COST,
+} from "@/lib/token-balance";
 import type {
   ImageStudioFormState,
   PhotoOutfitPreset,
@@ -41,6 +47,21 @@ type PreviewContext = Pick<
 
 type PreviewLabel = PreviewContext["previewLabels"][number];
 type WizardStep = "outfit" | "pose" | "background" | "review";
+type SavedLookRecord = {
+  id: string;
+  label: string;
+  formState: ImageStudioFormState;
+  selectionSummary: string[];
+  previewImageUrl: string | null;
+  updatedAt: string | null;
+};
+type StudioSessionRecord = {
+  id: string;
+  selectionSummary: string[];
+  lastPreviewImageUrl: string | null;
+  lastSavedImageId: string | null;
+  updatedAt: string | null;
+};
 
 const FALLBACK_PREVIEW_LABELS: PreviewContext["previewLabels"] = [
   {
@@ -106,15 +127,34 @@ function getGenerateCtaLabel({
   isGenerating,
   isPreviewStale,
   hasPreviewSet,
+  generateCost,
+  rerollCost,
 }: {
   isGenerating: boolean;
   isPreviewStale: boolean;
   hasPreviewSet: boolean;
+  generateCost: number;
+  rerollCost: number;
 }) {
   if (isGenerating) return "Creating previews...";
-  if (isPreviewStale) return "Refresh previews";
-  if (hasPreviewSet) return "Generate again";
-  return "Generate";
+  if (isPreviewStale) return `Refresh previews • ${rerollCost} tokens`;
+  if (hasPreviewSet) return `Generate again • ${rerollCost} tokens`;
+  return `Generate image • ${generateCost} tokens`;
+}
+
+function formatStudioTimestamp(value?: string | null) {
+  if (!value) return "Recently";
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return "Recently";
+  const diffHours = Math.floor((Date.now() - timestamp) / (1000 * 60 * 60));
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffHours < 1) return "Just now";
+  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return new Date(timestamp).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 function StudioVisualCard({
@@ -255,6 +295,12 @@ export function IdentityLockedPhotoStudio({
 }: {
   source: PhotoStudioCharacterSource;
 }) {
+  const studioSource =
+    source.sourceLabel === "professional"
+      ? "professional"
+      : source.sourceLabel === "community"
+        ? "community"
+        : "custom";
   const [form, setForm] = useState<ImageStudioFormState>(() =>
     buildImageStudioInitialState({
       input: source.promptInput,
@@ -270,9 +316,22 @@ export function IdentityLockedPhotoStudio({
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [banner, setBanner] = useState<BannerState>(null);
-  const [latestSavedImageUrl, setLatestSavedImageUrl] = useState<string | null>(null);
+  const [latestSavedImageUrl, setLatestSavedImageUrl] = useState<string | null>(
+    source.latestGalleryImageUrl ?? null,
+  );
   const [latestSavedImageId, setLatestSavedImageId] = useState<string | null>(null);
   const [isDeletingSaved, setIsDeletingSaved] = useState(false);
+  const [savedLooks, setSavedLooks] = useState<SavedLookRecord[]>([]);
+  const [recentSessions, setRecentSessions] = useState<StudioSessionRecord[]>([]);
+  const [isLoadingStudioData, setIsLoadingStudioData] = useState(true);
+  const [isSavingLook, setIsSavingLook] = useState(false);
+  const {
+    loading: accountLoading,
+    user: accountUser,
+    tokenBalance,
+    studioGenerateCost,
+    studioRerollCost,
+  } = useAccountSession();
 
   const selection = useMemo(
     () =>
@@ -306,7 +365,15 @@ export function IdentityLockedPhotoStudio({
   const isPreviewStale =
     previewCandidates.length > 0 &&
     previewContext?.selectionVersion !== selection.selectionVersion;
-  const canGenerate = !isGenerating && !isSaving;
+  const requiresRerollTokens = isPreviewStale || previewCandidates.length > 0;
+  const generateCost = studioGenerateCost || IMAGE_STUDIO_GENERATE_TOKEN_COST;
+  const refreshCost = studioRerollCost || IMAGE_STUDIO_REROLL_TOKEN_COST;
+  const activeCost = requiresRerollTokens ? refreshCost : generateCost;
+  const canAffordGenerate = hasEnoughTokens(tokenBalance, activeCost);
+  const canGenerate =
+    !isGenerating &&
+    !isSaving &&
+    (accountLoading || canAffordGenerate);
   const canSave =
     Boolean(selectedCandidate?.imageUrl) &&
     !isGenerating &&
@@ -316,8 +383,177 @@ export function IdentityLockedPhotoStudio({
     isGenerating,
     isPreviewStale,
     hasPreviewSet: previewCandidates.length > 0,
+    generateCost,
+    rerollCost: refreshCost,
   });
   const physicalSummary = getPhysicalSummary(source);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadStudioData() {
+      setIsLoadingStudioData(true);
+
+      try {
+        const query = new URLSearchParams({
+          source: studioSource,
+          ...(studioSource === "professional"
+            ? { builtInCharacterSlug: source.characterSlug }
+            : { customCharacterId: source.characterId }),
+        });
+
+        const [looksResponse, sessionsResponse] = await Promise.all([
+          fetch(`/api/photo-studio/looks?${query.toString()}`, {
+            credentials: "same-origin",
+          }),
+          fetch(`/api/photo-studio/sessions?${query.toString()}`, {
+            credentials: "same-origin",
+          }),
+        ]);
+
+        const looksPayload = (await looksResponse.json().catch(() => null)) as
+          | { ok?: boolean; looks?: SavedLookRecord[]; error?: string }
+          | null;
+        const sessionsPayload = (await sessionsResponse.json().catch(() => null)) as
+          | { ok?: boolean; sessions?: StudioSessionRecord[]; error?: string }
+          | null;
+        const nextLooks = looksResponse.ok && looksPayload?.ok ? looksPayload.looks ?? [] : [];
+        const nextSessions =
+          sessionsResponse.ok && sessionsPayload?.ok ? sessionsPayload.sessions ?? [] : [];
+        const freshestSessionWithSaveId =
+          nextSessions.find((session) => session.lastSavedImageId) ?? null;
+
+        if (!cancelled) {
+          setSavedLooks(nextLooks);
+          setRecentSessions(nextSessions);
+          setLatestSavedImageId(freshestSessionWithSaveId?.lastSavedImageId ?? null);
+          setLatestSavedImageUrl(
+            freshestSessionWithSaveId?.lastPreviewImageUrl ??
+              source.latestGalleryImageUrl ??
+              null,
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setSavedLooks([]);
+          setRecentSessions([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingStudioData(false);
+        }
+      }
+    }
+
+    void loadStudioData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [source.characterId, source.characterSlug, source.latestGalleryImageUrl, studioSource]);
+
+  async function refreshStudioData() {
+    const query = new URLSearchParams({
+      source: studioSource,
+      ...(studioSource === "professional"
+        ? { builtInCharacterSlug: source.characterSlug }
+        : { customCharacterId: source.characterId }),
+    });
+    const [looksResponse, sessionsResponse] = await Promise.all([
+      fetch(`/api/photo-studio/looks?${query.toString()}`, {
+        credentials: "same-origin",
+      }),
+      fetch(`/api/photo-studio/sessions?${query.toString()}`, {
+        credentials: "same-origin",
+      }),
+    ]);
+    const looksPayload = (await looksResponse.json().catch(() => null)) as
+      | { ok?: boolean; looks?: SavedLookRecord[] }
+      | null;
+    const sessionsPayload = (await sessionsResponse.json().catch(() => null)) as
+      | { ok?: boolean; sessions?: StudioSessionRecord[] }
+      | null;
+    const nextLooks = looksResponse.ok && looksPayload?.ok ? looksPayload.looks ?? [] : [];
+    const nextSessions =
+      sessionsResponse.ok && sessionsPayload?.ok ? sessionsPayload.sessions ?? [] : [];
+    const freshestSessionWithSaveId =
+      nextSessions.find((session) => session.lastSavedImageId) ?? null;
+    setSavedLooks(nextLooks);
+    setRecentSessions(nextSessions);
+    setLatestSavedImageId((current) => current ?? freshestSessionWithSaveId?.lastSavedImageId ?? null);
+    setLatestSavedImageUrl((current) =>
+      current ??
+      freshestSessionWithSaveId?.lastPreviewImageUrl ??
+      source.latestGalleryImageUrl ??
+      null,
+    );
+  }
+
+  async function trackStudioSession(args: {
+    previewImageUrl?: string | null;
+    savedImageId?: string | null;
+  }) {
+    await fetch("/api/photo-studio/sessions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        source: studioSource,
+        builtInCharacterSlug: studioSource === "professional" ? source.characterSlug : undefined,
+        customCharacterId: studioSource === "professional" ? undefined : source.characterId,
+        formState: form,
+        selectionSummary: selection.selectionSummary,
+        lastPreviewImageUrl: args.previewImageUrl ?? null,
+        lastSavedImageId: args.savedImageId ?? null,
+      }),
+    });
+  }
+
+  async function handleSaveLook() {
+    setIsSavingLook(true);
+    setBanner(null);
+
+    try {
+      const response = await fetch("/api/photo-studio/looks", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          source: studioSource,
+          builtInCharacterSlug: studioSource === "professional" ? source.characterSlug : undefined,
+          customCharacterId: studioSource === "professional" ? undefined : source.characterId,
+          label: `${selection.posePreset.title} / ${selection.environmentPreset.title}`,
+          formState: form,
+          selectionSummary: selection.selectionSummary,
+          previewImageUrl: selectedCandidate?.imageUrl ?? latestSavedImageUrl ?? null,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as
+        | { ok?: boolean; error?: string }
+        | null;
+      if (!response.ok || !payload?.ok) {
+        throw new Error(payload?.error || "Could not save this look.");
+      }
+
+      await refreshStudioData();
+      setBanner({
+        type: "success",
+        message: "Look saved.",
+      });
+    } catch (error) {
+      setBanner({
+        type: "error",
+        message: error instanceof Error ? error.message : "Could not save this look.",
+      });
+    } finally {
+      setIsSavingLook(false);
+    }
+  }
 
   function selectOutfitPreset(preset: PhotoOutfitPreset | null) {
     setForm((current) => ({
@@ -348,16 +584,24 @@ export function IdentityLockedPhotoStudio({
   }
 
   async function requireUserId() {
-    const {
-      data: { user },
-      error,
-    } = await supabase.auth.getUser();
+    if (accountUser?.id) {
+      return accountUser.id;
+    }
 
-    if (error || !user) {
+    const response = await fetch("/api/account/entitlements", {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | { ok?: boolean; user?: { id?: string } | null }
+      | null;
+
+    if (!response.ok || !payload?.ok || !payload.user?.id) {
       throw new Error("You need to sign in before generating new photos.");
     }
 
-    return user.id;
+    return payload.user.id;
   }
 
   async function handleGeneratePreview() {
@@ -365,6 +609,14 @@ export function IdentityLockedPhotoStudio({
       setBanner({
         type: "error",
         message: "A stable avatar is needed before creating a new photo set.",
+      });
+      return;
+    }
+
+    if (!accountLoading && !canAffordGenerate) {
+      setBanner({
+        type: "error",
+        message: `You need ${activeCost} tokens for this image request.`,
       });
       return;
     }
@@ -389,6 +641,11 @@ export function IdentityLockedPhotoStudio({
         qualityTier: "max",
         referenceStrategy: "stacked_character_reference",
         previewOnly: true,
+        consumeTokens: requiresRerollTokens,
+        tokenChargeType: requiresRerollTokens ? "photo_reroll" : "studio_generate",
+        baseSeed: requiresRerollTokens
+          ? Math.floor(Math.random() * 1_000_000_000)
+          : null,
       });
 
       if (!result.ok) {
@@ -424,6 +681,11 @@ export function IdentityLockedPhotoStudio({
         shotReason: selection.shotReason,
         previewLabels: selection.previewLabels,
       });
+      await trackStudioSession({
+        previewImageUrl: candidates[0]?.imageUrl ?? null,
+      });
+      await refreshStudioData();
+      notifyAccountSessionRefresh();
       setBanner({
         type: "success",
         message: "Photo is ready.",
@@ -458,6 +720,7 @@ export function IdentityLockedPhotoStudio({
       previewImageUrl: selectedCandidate.imageUrl,
       previewResolvedPrompt: selectedCandidate.prompt ?? previewResolvedPrompt,
       previewNegativePrompt: selectedCandidate.negativePrompt ?? previewNegativePrompt,
+      persistPreviewSelection: true,
       generationProfile: "identity_locked_gallery",
       qualityTier: "max",
       referenceStrategy: "stacked_character_reference",
@@ -469,6 +732,11 @@ export function IdentityLockedPhotoStudio({
 
     setLatestSavedImageUrl(result.imageUrl);
     setLatestSavedImageId(result.savedImageId ?? null);
+    await trackStudioSession({
+      previewImageUrl: selectedCandidate?.imageUrl ?? result.imageUrl,
+      savedImageId: result.savedImageId ?? null,
+    });
+    await refreshStudioData();
   }
 
   async function handleSaveSelected() {
@@ -759,12 +1027,33 @@ export function IdentityLockedPhotoStudio({
                           </button>
                           <button
                             type="button"
+                            onClick={handleSaveLook}
+                            disabled={isSavingLook || isGenerating}
+                            className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {isSavingLook ? "Saving look..." : "Save look"}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => setCurrentStep("background")}
                             className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
                           >
                             Back
                           </button>
                         </div>
+                        <div className="mt-4 text-xs text-white/55">
+                          {requiresRerollTokens
+                            ? `Refreshing the current look costs ${refreshCost} token${refreshCost === 1 ? "" : "s"}.`
+                            : `Generating a new image set costs ${generateCost} tokens.`}
+                        </div>
+                        <div className="mt-3 rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/60">
+                          If something feels off, send us feedback and we’ll look into it.
+                        </div>
+                        {!accountLoading && !canAffordGenerate ? (
+                          <div className="mt-4 rounded-[20px] border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-100">
+                            You need {activeCost} tokens before you can continue.
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   ) : null}
@@ -809,12 +1098,28 @@ export function IdentityLockedPhotoStudio({
                           </button>
                           <button
                             type="button"
+                            onClick={handleSaveLook}
+                            disabled={isSavingLook || isGenerating}
+                            className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {isSavingLook ? "Saving look..." : "Save look"}
+                          </button>
+                          <button
+                            type="button"
                             onClick={handleDeleteLatestSaved}
                             disabled={!latestSavedImageId || isDeletingSaved}
                             className="rounded-full border border-rose-400/20 bg-rose-400/10 px-5 py-3 text-sm text-rose-100 transition hover:border-rose-400/35 hover:bg-rose-400/15 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             {isDeletingSaved ? "Deleting..." : "Delete"}
                           </button>
+                        </div>
+                        <div className="mt-4 text-xs text-white/55">
+                          {requiresRerollTokens
+                            ? `Generating again costs ${refreshCost} token${refreshCost === 1 ? "" : "s"}.`
+                            : `Your first studio generation costs ${generateCost} tokens.`}
+                        </div>
+                        <div className="mt-3 rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/60">
+                          If something feels off, send us feedback and we’ll look into it.
                         </div>
                         {isPreviewStale ? (
                           <div className="mt-4 rounded-[20px] border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">
@@ -866,6 +1171,103 @@ export function IdentityLockedPhotoStudio({
                       </div>
                     </div>
                   ) : null}
+                  <div className="rounded-[18px] border border-white/10 bg-black/20 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-[10px] uppercase tracking-[0.18em] text-white/42">
+                        Saved Looks
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSaveLook}
+                        disabled={isSavingLook}
+                        className="text-xs text-cyan-100 transition hover:text-white disabled:opacity-60"
+                      >
+                        {isSavingLook ? "Saving..." : "Save current"}
+                      </button>
+                    </div>
+                    <div className="mt-3 space-y-3">
+                      {isLoadingStudioData ? (
+                        <div className="text-sm text-white/52">Loading looks...</div>
+                      ) : savedLooks.length > 0 ? (
+                        savedLooks.slice(0, 4).map((look) => (
+                          <button
+                            key={look.id}
+                            type="button"
+                            onClick={() => {
+                              setForm(look.formState);
+                              setCurrentStep("review");
+                              setBanner({
+                                type: "success",
+                                message: `Loaded ${look.label}.`,
+                              });
+                            }}
+                            className="flex w-full items-center gap-3 rounded-[16px] border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-white/20 hover:bg-white/[0.06]"
+                          >
+                            <div className="relative h-14 w-14 overflow-hidden rounded-[12px] border border-white/10 bg-black/30">
+                              {look.previewImageUrl ? (
+                                <Image
+                                  src={look.previewImageUrl}
+                                  alt={look.label}
+                                  fill
+                                  unoptimized
+                                  className="object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center text-xs text-white/40">
+                                  Look
+                                </div>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-sm font-medium text-white">{look.label}</div>
+                              <div className="mt-1 line-clamp-2 text-xs leading-5 text-white/52">
+                                {look.selectionSummary.join(" • ")}
+                              </div>
+                            </div>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="text-sm leading-6 text-white/52">
+                          Save outfit, pose, and background combinations you want to reopen fast.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="rounded-[18px] border border-white/10 bg-black/20 p-4">
+                    <div className="text-[10px] uppercase tracking-[0.18em] text-white/42">
+                      Recent Studio Sessions
+                    </div>
+                    <div className="mt-3 space-y-3">
+                      {isLoadingStudioData ? (
+                        <div className="text-sm text-white/52">Loading sessions...</div>
+                      ) : recentSessions.length > 0 ? (
+                        recentSessions.slice(0, 5).map((session) => (
+                          <button
+                            key={session.id}
+                            type="button"
+                            onClick={() => setCurrentStep("review")}
+                            className="w-full rounded-[16px] border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-white/20 hover:bg-white/[0.06]"
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="truncate text-sm font-medium text-white">
+                                {session.selectionSummary[0] ?? "Recent session"}
+                              </div>
+                              <div className="text-[10px] uppercase tracking-[0.18em] text-white/35">
+                                {formatStudioTimestamp(session.updatedAt)}
+                              </div>
+                            </div>
+                            <div className="mt-1 line-clamp-2 text-xs leading-5 text-white/52">
+                              {session.selectionSummary.join(" • ")}
+                            </div>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="text-sm leading-6 text-white/52">
+                          Generated sets and rerolls will start appearing here.
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </Section>
             </aside>

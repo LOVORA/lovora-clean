@@ -50,8 +50,6 @@ export type MonetizationSnapshot = {
   upgradeReasons: string[];
 };
 
-const YEARLY_DISCOUNT_MULTIPLIER = 0.7;
-
 function formatUsdWhole(value: number) {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -67,10 +65,6 @@ function formatUsdPretty(value: number) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value);
-}
-
-function yearlyTotalFromMonthly(monthly: number) {
-  return Math.round(monthly * 12 * YEARLY_DISCOUNT_MULTIPLIER * 100) / 100;
 }
 
 const PLAN_USAGE_LIMITS: Record<
@@ -101,41 +95,41 @@ export const PLAN_DEFINITIONS: Record<PlanId, PlanDefinition> = {
     monthlyPrice: formatUsdWhole(0),
     yearlyPrice: formatUsdWhole(0),
     badge: "Starter",
-    summary: "A clean entry point for trying Lovora before moving into a deeper private companion setup.",
+    summary: "A simple way to try Lovora before moving into deeper custom roleplay and image features.",
     chatLimitLabel: "20 monthly messages",
     chatLimitKind: "limited",
     monthlyMessageLimit: 20,
     featuredPerks: [
-      "Private one-to-one companion access",
-      "Clean starter entry into Lovora",
-      "Profile and plan visibility already included",
+      "Browse selected public characters",
+      "Light starter access to chat and explore",
+      "Good for testing the product before upgrading",
     ],
     featuredTradeoffs: [
       "Only 20 chat messages each month",
-      "Built for light testing, not ongoing daily chat",
-      "Best for testing, not heavy use",
+      "No monthly premium token allowance",
+      "Limited access compared to paid plans",
     ],
     accentClassName: "border-white/12 bg-white/[0.04]",
   },
   plus: {
     id: "plus",
     label: "Plus",
-    monthlyPrice: formatUsdPretty(14.99),
-    yearlyPrice: formatUsdPretty(yearlyTotalFromMonthly(14.99)),
+    monthlyPrice: formatUsdPretty(9.99),
+    yearlyPrice: formatUsdPretty(89.99),
     badge: "Most popular",
-    summary: "The balanced tier for users who want a serious private Lovora experience with room for daily use.",
+    summary: "The balanced plan for users who want full Lovora chat access, custom characters, and room to explore regularly.",
     chatLimitLabel: "5000 monthly messages",
     chatLimitKind: "limited",
     monthlyMessageLimit: 5000,
     featuredPerks: [
       "5000 chat messages each month",
-      "Better fit for longer private threads",
-      "Stronger premium positioning for daily use",
+      "Create your own characters",
+      "200 monthly tokens for creation and image actions",
     ],
     featuredTradeoffs: [
-      "Annual billing is paid upfront",
-      "Token packs stay separate when activated later",
-      "Higher commitment than Free",
+      "Yearly billing is paid upfront",
+      "Best for regular use, not the heaviest usage",
+      "Advanced power users may want more token headroom",
     ],
     accentClassName:
       "border-fuchsia-400/25 bg-[linear-gradient(180deg,rgba(217,70,239,0.14),rgba(255,255,255,0.04))]",
@@ -143,22 +137,22 @@ export const PLAN_DEFINITIONS: Record<PlanId, PlanDefinition> = {
   pro: {
     id: "pro",
     label: "Pro",
-    monthlyPrice: formatUsdPretty(24.99),
-    yearlyPrice: formatUsdPretty(yearlyTotalFromMonthly(24.99)),
+    monthlyPrice: formatUsdPretty(19.99),
+    yearlyPrice: formatUsdPretty(179.99),
     badge: "Highest access",
-    summary: "The top tier for users who want the deepest Lovora access and the highest monthly chat room.",
+    summary: "The premium plan for users who want the deepest Lovora roleplay experience with the most monthly room to create and generate.",
     chatLimitLabel: "10000 monthly messages",
     chatLimitKind: "limited",
     monthlyMessageLimit: 10000,
     featuredPerks: [
       "10000 chat messages each month",
-      "Highest-tier plan positioning",
-      "Best foundation for future premium add-ons",
+      "500 monthly tokens for heavier creation and image use",
+      "Best fit for deep, frequent roleplay sessions",
     ],
     featuredTradeoffs: [
       "Highest monthly price",
-      "Annual billing is paid upfront",
-      "Token packs stay separate when activated later",
+      "Yearly billing is paid upfront",
+      "Designed for committed users, not casual testing",
     ],
     accentClassName:
       "border-cyan-400/25 bg-[linear-gradient(180deg,rgba(34,211,238,0.14),rgba(255,255,255,0.04))]",
@@ -199,8 +193,64 @@ function readPlanCandidate(user?: User | null): string | undefined {
   const candidates = [
     user.app_metadata?.subscription_plan,
     user.app_metadata?.plan,
+    user.app_metadata?.subscription_plan_id,
     user.user_metadata?.subscription_plan,
     user.user_metadata?.plan,
+    user.user_metadata?.subscription_plan_id,
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim().toLowerCase();
+    }
+  }
+
+  return undefined;
+}
+
+function parseDateCandidate(value: unknown): Date | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const ms = value > 10_000_000_000 ? value : value * 1000;
+    const date = new Date(ms);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const parsed = Date.parse(trimmed);
+    if (!Number.isNaN(parsed)) {
+      return new Date(parsed);
+    }
+  }
+
+  return null;
+}
+
+function readSubscriptionExpiry(user?: User | null): Date | null {
+  if (!user) return null;
+
+  const candidates = [
+    user.user_metadata?.subscription_expires_at,
+    user.app_metadata?.subscription_expires_at,
+    user.user_metadata?.subscription_expires,
+    user.app_metadata?.subscription_expires,
+  ];
+
+  for (const candidate of candidates) {
+    const parsed = parseDateCandidate(candidate);
+    if (parsed) return parsed;
+  }
+
+  return null;
+}
+
+function readSubscriptionStatus(user?: User | null): string | undefined {
+  if (!user) return undefined;
+
+  const candidates = [
+    user.user_metadata?.subscription_status,
+    user.app_metadata?.subscription_status,
   ];
 
   for (const candidate of candidates) {
@@ -213,6 +263,16 @@ function readPlanCandidate(user?: User | null): string | undefined {
 }
 
 export function resolvePlanId(user?: User | null): PlanId {
+  const status = readSubscriptionStatus(user);
+  if (status === "expired") {
+    return "free";
+  }
+
+  const expiry = readSubscriptionExpiry(user);
+  if (expiry && Date.now() > expiry.getTime()) {
+    return "free";
+  }
+
   const candidate = readPlanCandidate(user);
 
   if (candidate === "pro") return "pro";

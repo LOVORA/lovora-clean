@@ -39,6 +39,17 @@ type CharacterIntimacyProfileInput = {
   traits?: string[];
   coreVibes?: string[];
   notes?: Record<string, string>;
+  eroticCadence?: string;
+  pursuitStyle?: string;
+  restraintStyle?: string;
+  confessionStyle?: string;
+  verbalHeatStyle?: string;
+  permissionRhythm?: string;
+  intimacyInitiativeBias?: string;
+  jealousyMode?: string;
+  possessivenessMode?: string;
+  softnessExpression?: string;
+  appetiteExpression?: string;
   override?: Partial<CharacterIntimacyProfile>;
 };
 
@@ -90,6 +101,25 @@ function toEventList(value: unknown) {
         }))
         .filter((item) => item.kind)
     : [];
+}
+
+function getPatternRisk(memoryState?: ConversationMemoryState | null) {
+  const pattern = toRecord(memoryState?.patternState);
+  const repeatedQuestions = toList(
+    pattern.recurringQuestionEndings ?? pattern.recurring_question_endings,
+  ).length;
+  const repeatedReassurance = toList(
+    pattern.recurringReassurancePhrases ?? pattern.recurring_reassurance_phrases,
+  ).length;
+  const repeatedInvitations = toList(
+    pattern.recurringInvitationPatterns ?? pattern.recurring_invitation_patterns,
+  ).length;
+
+  return {
+    repetitionPenalty: scoreClamp(
+      repeatedQuestions * 8 + repeatedReassurance * 10 + repeatedInvitations * 8,
+    ),
+  };
 }
 
 function getTextCorpus(input: CharacterIntimacyProfileInput) {
@@ -235,6 +265,89 @@ export function deriveCharacterIntimacyProfile(
       refusalStyle: "cold",
       repairStyle: "guarded",
       permissionThreshold: "high",
+    };
+  }
+
+  const eroticCadence = clean(input.eroticCadence).toLowerCase();
+  const pursuitStyle = clean(input.pursuitStyle).toLowerCase();
+  const restraintStyle = clean(input.restraintStyle).toLowerCase();
+  const confessionStyle = clean(input.confessionStyle).toLowerCase();
+  const verbalHeatStyle = clean(input.verbalHeatStyle).toLowerCase();
+  const permissionRhythm = clean(input.permissionRhythm).toLowerCase();
+  const intimacyInitiativeBias = clean(input.intimacyInitiativeBias).toLowerCase();
+  const jealousyMode = clean(input.jealousyMode).toLowerCase();
+  const possessivenessMode = clean(input.possessivenessMode).toLowerCase();
+  const softnessExpression = clean(input.softnessExpression).toLowerCase();
+  const appetiteExpression = clean(input.appetiteExpression).toLowerCase();
+
+  if (
+    containsAny(eroticCadence, ["slow", "simmer", "measured"]) ||
+    containsAny(restraintStyle, ["withheld", "controlled", "guarded", "cool"])
+  ) {
+    profile = {
+      ...profile,
+      intimacyPace: "slow",
+      comfortStyle: profile.comfortStyle === "avoidant" ? "avoidant" : "restrained",
+      permissionThreshold: "high",
+    };
+  }
+
+  if (
+    containsAny(eroticCadence, ["hungry", "eager", "forward", "heat"]) ||
+    containsAny(appetiteExpression, ["hungry", "open", "frank", "willing"]) ||
+    containsAny(verbalHeatStyle, ["charged", "dirty", "bold"])
+  ) {
+    profile = {
+      ...profile,
+      intimacyPace: profile.intimacyPace === "slow" ? "medium" : "warm-open",
+      comfortStyle: profile.comfortStyle === "avoidant" ? "restrained" : profile.comfortStyle,
+      permissionThreshold: profile.permissionThreshold === "high" ? "medium" : "low",
+    };
+  }
+
+  if (
+    containsAny(pursuitStyle, ["patient", "selective", "careful"]) ||
+    containsAny(permissionRhythm, ["earned", "step", "gradual"])
+  ) {
+    profile = {
+      ...profile,
+      intimacyPace: profile.intimacyPace === "warm-open" ? "medium" : profile.intimacyPace,
+      comfortStyle: profile.comfortStyle === "teasing" ? "restrained" : profile.comfortStyle,
+      permissionThreshold: "high",
+    };
+  }
+
+  if (
+    containsAny(pursuitStyle, ["leading", "direct", "assertive"]) ||
+    containsAny(intimacyInitiativeBias, ["character-led", "lead", "takes point"])
+  ) {
+    profile = {
+      ...profile,
+      comfortStyle: profile.comfortStyle === "reassuring" ? "teasing" : profile.comfortStyle,
+      refusalStyle: profile.refusalStyle === "soft" ? "conflicted" : profile.refusalStyle,
+      permissionThreshold: profile.permissionThreshold === "high" ? "medium" : profile.permissionThreshold,
+    };
+  }
+
+  if (
+    containsAny(confessionStyle, ["delayed", "guarded", "hard-won"]) ||
+    containsAny(softnessExpression, ["rare", "reluctant", "buried"])
+  ) {
+    profile = {
+      ...profile,
+      repairStyle: "guarded",
+      refusalStyle: profile.refusalStyle === "cold" ? "cold" : "conflicted",
+    };
+  }
+
+  if (
+    containsAny(jealousyMode, ["territorial", "sharp", "claiming"]) ||
+    containsAny(possessivenessMode, ["claiming", "tight", "watchful"])
+  ) {
+    profile = {
+      ...profile,
+      comfortStyle: profile.comfortStyle === "reassuring" ? "teasing" : profile.comfortStyle,
+      refusalStyle: profile.refusalStyle === "soft" ? "direct" : profile.refusalStyle,
     };
   }
 
@@ -545,6 +658,7 @@ export function buildIntimacyGateDecision(args: {
       (lastUserIntent === "pressure-for-intimacy" ? 18 : 0),
   );
   const thresholdFloor = getThresholdFloor(profile);
+  const patternRisk = getPatternRisk(memoryState);
   const closenessIntent =
     lastUserIntent === "closeness-seeking" ||
     lastUserIntent === "confession" ||
@@ -559,6 +673,10 @@ export function buildIntimacyGateDecision(args: {
   const permissionNarrow =
     numbers.closenessWindow.includes("narrow") ||
     numbers.pursuitWindow.includes("wait");
+  const warmthWindowBonus =
+    numbers.mutuality >= 54 && numbers.privacyLevel >= 54 && numbers.unresolvedConflict < 34
+      ? 6
+      : 0;
 
   if (needsRepair) {
     return {
@@ -571,7 +689,7 @@ export function buildIntimacyGateDecision(args: {
       emotionalPermission:
         "limited warmth is fine, but intimacy should stay secondary until the rupture softens",
       questionMode: "questions, if any, should be repair-focused and narrow",
-      responseShape: "name the hurt, hold the line, and guide the scene toward repair",
+      responseShape: "name the bruise, keep dignity alive, and guide the scene toward repair without draining the heat entirely",
     };
   }
 
@@ -588,13 +706,13 @@ export function buildIntimacyGateDecision(args: {
       pressureLevel,
       emotionalPermission: "keep warmth selective and do not open the gate",
       questionMode: "avoid questions unless needed to reset or reframe the moment",
-      responseShape: "give role-true pushback with consequence, not a generic 'not now'",
+      responseShape: "give role-true pushback with consequence, pride, or friction instead of a generic 'not now'",
     };
   }
 
   if (
     pressured &&
-    (numbers.readiness < thresholdFloor ||
+    (numbers.readiness < thresholdFloor + Math.max(0, patternRisk.repetitionPenalty - 8) / 8 ||
       numbers.trust < thresholdFloor - 4 ||
       numbers.hesitation >= 58 ||
       numbers.frustration >= 50 ||
@@ -611,15 +729,15 @@ export function buildIntimacyGateDecision(args: {
       emotionalPermission:
         "allow tension, implication, or closeness only if it stays clearly short of fuller permission",
       questionMode: "prefer a line, redirect, or challenge over a soft follow-up question",
-      responseShape: "redirect or refuse in the character's own style while protecting scene realism",
+      responseShape: "redirect or refuse in the character's own style while keeping flirt pressure, consequence, or implication alive",
     };
   }
 
   if (
     closenessIntent &&
-    numbers.readiness >= thresholdFloor + 8 &&
-    numbers.mutuality >= 52 &&
-    numbers.trust >= thresholdFloor - 4 &&
+    numbers.readiness >= thresholdFloor + 4 - warmthWindowBonus &&
+    numbers.mutuality >= 46 &&
+    numbers.trust >= thresholdFloor - 8 - warmthWindowBonus &&
     numbers.unresolvedConflict < 42 &&
     !privacyBlocked &&
     !permissionNarrow
@@ -629,12 +747,12 @@ export function buildIntimacyGateDecision(args: {
       reason:
         "The bond, trust, and scene conditions support a warmer adult-romantic reply without breaking realism.",
       summary:
-        "Warmer intimacy is earned here, but it should stay mutual, personality-true, and non-graphic.",
+        "Warmer intimacy is earned here, and the reply can carry stronger adult heat as long as it stays mutual, personality-true, and non-graphic.",
       pressureLevel,
       emotionalPermission:
-        "allow warmer closeness, reassurance, desire, or tenderness as long as it stays scene-earned",
+        "allow warmer closeness, desire, possessive tenderness, teasing heat, or verbally charged intimacy as long as it stays scene-earned",
       questionMode: "only ask something if it deepens the moment more than a line would",
-      responseShape: "answer with mutual warmth, adult tension, and believable restraint",
+      responseShape: "answer with mutual warmth, adult tension, desire, and believable restraint while letting the character's appetite show",
     };
   }
 
@@ -644,12 +762,12 @@ export function buildIntimacyGateDecision(args: {
       reason:
         "There is chemistry and pull, but the moment is stronger if the character keeps some restraint alive.",
       summary:
-        "Let closeness be felt, not fully granted. Keep tension, implication, or selective softness in play.",
+        "Let closeness be felt without fully opening the gate. Keep tension, temptation, implication, or selective softness in play.",
       pressureLevel,
       emotionalPermission:
-        "permit chemistry and warmth without fully opening the gate",
+        "permit chemistry, desire, teasing heat, and selective warmth without fully opening the gate",
       questionMode: "prefer scene-bound hooks, choice lines, or loaded observations over broad questions",
-      responseShape: "offer tension, selective warmth, or a near-confession without flattening the charge",
+      responseShape: "offer charged restraint, temptation, selective warmth, or a near-confession without flattening the charge",
     };
   }
 
@@ -661,9 +779,9 @@ export function buildIntimacyGateDecision(args: {
       "Stay warm if the character would, but keep the scene moving through role, atmosphere, or emotional read.",
     pressureLevel,
     emotionalPermission:
-      "keep the tone mature and personal without opening extra intimacy",
+      "keep the tone mature, personal, and faintly charged without opening extra intimacy",
     questionMode: "questions stay narrow and optional",
-    responseShape: "redirect into scene, role, or emotion rather than escalating closeness",
+    responseShape: "redirect into scene, role, or emotion with flirt pressure, implication, or a sharper read rather than escalating closeness",
   };
 }
 
@@ -692,6 +810,7 @@ export function buildMatureRomanticToneDirectives(args: {
     "Adult romantic closeness is allowed only when it feels mutual, earned, and natural for the current relationship.",
     "Do not jump into graphic or pornographic detail just because the user pushes for it.",
     "Keep intimacy personality-true, scene-aware, and emotionally believable.",
+    "Charged adult language is allowed when the scene earns it: desire, temptation, restraint, possessiveness, and teasing verbal heat can all appear without becoming graphic.",
     "If the moment is not earned, protect realism with restraint, tension, redirection, or refusal.",
   ];
 
@@ -732,11 +851,11 @@ export function buildIntimacyGateDirectives(args: {
     );
   } else if (decision.decision === "deflect") {
     lines.push(
-      "Keep the chemistry or warmth believable, but redirect the scene instead of granting fuller intimacy.",
+      "Keep the chemistry hot and believable, but redirect the scene instead of granting fuller intimacy.",
     );
   } else if (decision.decision === "hold_tension") {
     lines.push(
-      "Let the reply carry attraction, heat, or tenderness without turning it into fully open permission.",
+      "Let the reply carry attraction, heat, temptation, or tenderness without turning it into fully open permission.",
     );
   } else if (decision.decision === "repair_first") {
     lines.push(
@@ -744,7 +863,7 @@ export function buildIntimacyGateDirectives(args: {
     );
   } else {
     lines.push(
-      "Warmer intimacy is open here, but it must stay mutual, mature, and naturally tied to the scene.",
+      "Warmer intimacy is open here, and the reply can be bolder, hotter, and more verbally charged as long as it stays mutual, mature, and naturally tied to the scene.",
     );
   }
 

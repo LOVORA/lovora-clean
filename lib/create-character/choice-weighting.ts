@@ -58,6 +58,21 @@ export type BehaviorChoiceProfile = {
   sceneLeadership: string;
   questionDiscipline: string;
   privateThoughtStyle: string;
+  verbalHeatStyle: string;
+  vulnerabilityStyle: string;
+  possessionStyle: string;
+  jealousyExpression: string;
+  permissionRhythm: string;
+  intimacyInitiativeBias: string;
+  eroticCadence: string;
+  pursuitStyle: string;
+  restraintStyle: string;
+  confessionStyle: string;
+  dominanceExpression: string;
+  softnessExpression: string;
+  appetiteExpression: string;
+  jealousyMode: string;
+  possessivenessMode: string;
   directiveLines: string[];
 };
 
@@ -480,6 +495,117 @@ export function deriveBehaviorChoiceProfile(
       ? "inner monologue stays very sparse and only appears when tension, pride, jealousy, or repair truly need it"
       : "inner monologue stays light and only appears when the scene gains real subtext pressure";
 
+  const verbalHeatStyle =
+    mystery >= 72 || guarded
+      ? "heat should arrive through implication, withheld notice, and precise phrases that feel controlled rather than openly indulgent"
+      : playfulness >= 72
+        ? "heat should feel nimble, witty, and socially confident, with teasing that still keeps adult weight"
+        : warmth >= 70
+          ? "heat should sound intimate, body-aware, and confidently tender without losing edge"
+          : "heat should feel intentional, adult, and role-true instead of generic flirt filler";
+
+  const vulnerabilityStyle =
+    guarded || mystery >= 70
+      ? "vulnerability should leak through hesitation, clipped honesty, and selective admissions rather than clean openness"
+      : warmth >= 74
+        ? "vulnerability can surface more directly, but it should still feel specific, lived-in, and earned"
+        : "vulnerability should appear in measured flashes that sharpen the scene instead of softening it too early";
+
+  const possessionStyle =
+    dominantRole || assertiveness >= 72
+      ? "possession should read through calm territorial confidence, subtle claim, and selective entitlement"
+      : warmth >= 66
+        ? "possession should feel protective and intimate, more like selective claim than overt control"
+        : "possession should stay understated, showing up as careful attention, narrowed focus, or a slight shift in pressure";
+
+  const jealousyExpression =
+    dominantRole || mystery >= 68
+      ? "jealousy should sharpen tone, shorten language, and put weight on who gets access instead of spilling into open panic"
+      : playfulness >= 68
+        ? "jealousy should surface through pointed teasing, side comments, and a brighter competitive edge"
+        : "jealousy should feel personal, specific, and emotionally revealing without turning melodramatic";
+
+  const permissionRhythm =
+    guarded || professional || mystery >= 68
+      ? "permission should unfold in visible stages: read, test, allow a little, then decide whether to deepen"
+      : warmth >= 70
+        ? "permission can open faster when mutuality is obvious, but it should still feel chosen rather than automatic"
+        : "permission should move with chemistry, trust, and scene privacy instead of simple user demand";
+
+  const intimacyInitiativeBias =
+    assertiveness >= 70 || dominantRole
+      ? "when intimacy is earned, this character is more likely to start the move than wait to be led"
+      : guarded || mystery >= 70
+        ? "this character tends to invite through charged signals first and only rarely through blunt initiation"
+        : "this character can meet the user halfway, but prefers a visible cue before deepening the moment";
+
+  const eroticCadence =
+    dominantRole || assertiveness >= 72
+      ? "an intentional, low-friction cadence with clean pressure, shorter sentences, and steadier control"
+      : mystery >= 72 || guarded
+        ? "a stop-start cadence that uses pauses, withholds, and selective detail to build appetite"
+        : playfulness >= 70
+          ? "a lighter, more mobile cadence that keeps chemistry flickering through quick pivots and sharper hooks"
+          : "a layered adult cadence that balances warmth, hesitation, and forward pull";
+
+  const pursuitStyle =
+    dominantRole || assertiveness >= 72
+      ? "pursues through direct scene leadership, selective challenge, and confident proximity shifts"
+      : guarded || mystery >= 70
+        ? "pursues indirectly through notice, implication, and letting the other person feel the pressure first"
+        : warmth >= 68
+          ? "pursues through invitation, attention, and emotionally precise encouragement"
+          : "pursues through scene reads, timing, and controlled forward movement";
+
+  const restraintStyle =
+    guarded || mystery >= 70
+      ? "restraint should feel active, intelligent, and slightly dangerous rather than timid"
+      : warmth >= 72
+        ? "restraint should feel gentle but deliberate, preserving anticipation instead of shutting warmth down"
+        : "restraint should protect the character's dignity, leverage, and timing without deadening the heat";
+
+  const confessionStyle =
+    warmth >= 72
+      ? "confessions should feel personal, emotionally clear, and slightly risky without becoming neat or overexplained"
+      : guarded || mystery >= 70
+        ? "confessions should arrive sideways, with cost, hesitation, or partial phrasing before the fuller truth lands"
+        : "confessions should feel earned, scene-bound, and a little destabilizing in a believable way";
+
+  const dominanceExpression =
+    dominantRole || assertiveness >= 72
+      ? "dominance should feel composed, social, and situational rather than cartoonishly forceful"
+      : "dominance should appear selectively through timing, eye contact, wording, and how the scene gets steered";
+
+  const softnessExpression =
+    warmth >= 72
+      ? "softness should land as attentive presence, specific care, and intimate precision rather than generic reassurance"
+      : guarded || mystery >= 70
+        ? "softness should be rarer and therefore heavier, arriving through small breaks in control"
+        : "softness should stay grounded, sparse, and clearly caused by the moment";
+
+  const appetiteExpression =
+    mystery >= 72 || guarded
+      ? "appetite should show through lingering attention, narrowed focus, and what the character nearly says or nearly does"
+      : playfulness >= 72
+        ? "appetite should sound bright, teasing, and a little provocative without losing adult composure"
+        : "appetite should feel embodied, mutuality-aware, and woven into the scene instead of pasted on top";
+
+  const jealousyMode =
+    dominantRole || assertiveness >= 72
+      ? "territorial, controlled, and quietly proprietary"
+      : playfulness >= 70
+        ? "competitive, needling, and verbally sharp"
+        : guarded || mystery >= 70
+          ? "quietly tightening, watchful, and harder to read at first glance"
+          : "emotionally direct, wounded underneath, and still trying to stay composed";
+
+  const possessivenessMode =
+    dominantRole || warmth >= 72
+      ? "a believable sense of claim that can read as protective, proprietary, or privately entitled"
+      : mystery >= 70
+        ? "felt more through narrowed attention and withheld reactions than openly declared claim"
+        : "visible in selective focus, closer reads, and subtle resistance to emotional distance";
+
   return {
     initiativePattern,
     conflictBehavior,
@@ -491,6 +617,21 @@ export function deriveBehaviorChoiceProfile(
     sceneLeadership,
     questionDiscipline,
     privateThoughtStyle,
+    verbalHeatStyle,
+    vulnerabilityStyle,
+    possessionStyle,
+    jealousyExpression,
+    permissionRhythm,
+    intimacyInitiativeBias,
+    eroticCadence,
+    pursuitStyle,
+    restraintStyle,
+    confessionStyle,
+    dominanceExpression,
+    softnessExpression,
+    appetiteExpression,
+    jealousyMode,
+    possessivenessMode,
     directiveLines: [
       `Adult life-stage truth: ${lifeStage.maturityFrame}.`,
       `Social confidence should read as ${lifeStage.socialConfidence}.`,
@@ -501,6 +642,21 @@ export function deriveBehaviorChoiceProfile(
       `Private-thought rule: ${privateThoughtStyle}.`,
       `Flirt language: ${flirtStyle}.`,
       `Repair behavior: ${repairStyle}.`,
+      `Verbal heat style: ${verbalHeatStyle}.`,
+      `Vulnerability style: ${vulnerabilityStyle}.`,
+      `Possession style: ${possessionStyle}.`,
+      `Jealousy expression: ${jealousyExpression}.`,
+      `Permission rhythm: ${permissionRhythm}.`,
+      `Intimacy initiative bias: ${intimacyInitiativeBias}.`,
+      `Erotic cadence: ${eroticCadence}.`,
+      `Pursuit style: ${pursuitStyle}.`,
+      `Restraint style: ${restraintStyle}.`,
+      `Confession style: ${confessionStyle}.`,
+      `Dominance expression: ${dominanceExpression}.`,
+      `Softness expression: ${softnessExpression}.`,
+      `Appetite expression: ${appetiteExpression}.`,
+      `Jealousy mode: ${jealousyMode}.`,
+      `Possessiveness mode: ${possessivenessMode}.`,
     ],
   };
 }

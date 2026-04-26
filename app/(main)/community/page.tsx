@@ -1,8 +1,18 @@
 import Link from "next/link";
-import CharacterListGrid from "@/components/characters/character-list-grid";
+import CommunityBrowser from "@/components/community/community-browser";
 import { getCustomCharacterVisibility } from "@/lib/character-admin";
 import { mapCharacterListItemsToCardViews } from "@/lib/character-builder/list-item-mappers";
-import { buildCharacterImageMap } from "@/lib/image-storage";
+import {
+  buildPopularityScore,
+  buildQualityScore,
+  getCharacterTargetKey,
+  getCommunityPublicStats,
+  getCreatorProfileHref,
+  getCreatorProfileSummaries,
+  listUserFavoriteKeySet,
+  readCreatorDisplayNameFromPayload,
+} from "@/lib/engagement";
+import { resolvePrimaryImageMap } from "@/lib/image-resolver";
 import { createClient } from "@/lib/supabase/server";
 
 type RawCommunityCharacterRow = {
@@ -13,35 +23,10 @@ type RawCommunityCharacterRow = {
   description: string | null;
   tags: string[] | null;
   payload: Record<string, unknown> | null;
+  primary_image_url: string | null;
   updated_at: string | null;
+  user_id: string | null;
 };
-
-async function loadPrimaryImageMap(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  characterIds: string[],
-) {
-  if (characterIds.length === 0) return new Map<string, string>();
-
-  const { data, error } = await supabase
-    .from("character_images")
-    .select("character_id, public_url, is_primary, image_type, created_at")
-    .in("character_id", characterIds)
-    .order("created_at", { ascending: false });
-
-  if (error || !data) {
-    return new Map<string, string>();
-  }
-
-  return buildCharacterImageMap(
-    data as Array<{
-      character_id: string | null;
-      public_url: string | null;
-      is_primary?: boolean | null;
-      image_type?: string | null;
-      created_at?: string | null;
-    }>,
-  );
-}
 
 function isPublicCharacter(payload: Record<string, unknown> | null): boolean {
   if (!payload) return false;
@@ -50,6 +35,9 @@ function isPublicCharacter(payload: Record<string, unknown> | null): boolean {
 
 export default async function CommunityPage() {
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   const { data, error } = await supabase
     .from("custom_characters")
@@ -62,7 +50,9 @@ export default async function CommunityPage() {
         description,
         tags,
         payload,
-        updated_at
+        primary_image_url,
+        updated_at,
+        user_id
       `,
     )
     .order("updated_at", { ascending: false });
@@ -75,26 +65,108 @@ export default async function CommunityPage() {
     if (!isPublicCharacter(row.payload)) return false;
     return getCustomCharacterVisibility(row.payload).showInCommunityList;
   });
-  const imageMap = await loadPrimaryImageMap(
+
+  const imageMap = await resolvePrimaryImageMap({
     supabase,
-    rows.map((row) => row.id),
-  );
+    characterIds: rows.map((row) => row.id),
+    fallbackByCharacterId: new Map(
+      rows.map((row) => [row.id, row.primary_image_url ?? null] as const),
+    ),
+  });
+
+  const { likes, favorites, chats } = await getCommunityPublicStats({
+    client: supabase as never,
+    customCharacterIds: rows.map((row) => row.id),
+  });
+
+  const creatorSummaryMap = await getCreatorProfileSummaries({
+    client: supabase as never,
+    creatorUserIds: rows.map((row) => row.user_id ?? "").filter(Boolean),
+    customCharacterRows: rows.map((row) => ({
+      id: row.id,
+      user_id: row.user_id ?? "",
+    })),
+  });
+
+  const favoriteKeySet =
+    user
+      ? await listUserFavoriteKeySet({
+          client: supabase as never,
+          userId: user.id,
+        }).catch(() => new Set<string>())
+      : new Set<string>();
 
   const items = mapCharacterListItemsToCardViews(
-    rows.map((row) => ({
-      id: row.id,
-      slug: row.slug,
-      name: row.name,
-      headline: row.headline,
-      description: row.description,
-      tags: row.tags,
-      payload: row.payload,
-      primaryImageUrl: imageMap.get(row.id) ?? null,
-      imageStatus: imageMap.get(row.id) ? "ready" : "none",
-      visibility: "public",
-      updatedAt: row.updated_at,
-    })),
+    rows.map((row) => {
+      const creatorSummary = row.user_id ? creatorSummaryMap.get(row.user_id) : undefined;
+      const favoriteTargetKey = getCharacterTargetKey({
+        source: "community",
+        customCharacterId: row.id,
+      });
+      const creatorName =
+        readCreatorDisplayNameFromPayload(row.payload) ||
+        creatorSummary?.displayName ||
+        null;
+      const likeCount = likes.get(row.id) ?? 0;
+      const favoriteCount = favorites.get(row.id) ?? 0;
+      const chatCount = chats.get(row.id) ?? 0;
+      const qualityScore = buildQualityScore({
+        likes: likeCount,
+        favorites: favoriteCount,
+        chats: chatCount,
+      });
+      const isFeatured = row.payload?.adminFeatured === true;
+
+      return {
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        headline: row.headline,
+        description: row.description,
+        tags: row.tags,
+        payload: row.payload,
+        primaryImageUrl: imageMap.get(row.id) ?? null,
+        imageStatus: imageMap.get(row.id) ? "ready" : "none",
+        visibility: "public",
+        updatedAt: row.updated_at,
+        source: "community" as const,
+        storySummary: row.description ?? row.headline ?? "Public character ready to open.",
+        chatHref: `/chat/custom/${row.slug}`,
+        initialFavorited: favoriteKeySet.has(favoriteTargetKey),
+        favoriteCount,
+        creatorName,
+        creatorHref:
+          creatorName && row.user_id ? getCreatorProfileHref(row.user_id) : null,
+        likeCount,
+        chatCount,
+        popularityScore: buildPopularityScore({
+          likes: likeCount,
+          favorites: favoriteCount,
+          chats: chatCount,
+        }),
+        qualityScore,
+        isFeatured,
+      };
+    }),
   );
+
+  const featuredItems = items.filter((item) => item.isFeatured);
+  const regularItems = items
+    .filter((item) => !item.isFeatured)
+    .sort((left, right) => {
+      const leftScore = (left.qualityScore ?? 0) + (left.popularityScore ?? 0);
+      const rightScore = (right.qualityScore ?? 0) + (right.popularityScore ?? 0);
+      return rightScore - leftScore;
+    });
+
+  const featuredCreators = Array.from(creatorSummaryMap.values())
+    .sort((left, right) => {
+      const leftScore = left.totalFavorites * 5 + left.totalLikes * 3 + left.followerCount * 4;
+      const rightScore =
+        right.totalFavorites * 5 + right.totalLikes * 3 + right.followerCount * 4;
+      return rightScore - leftScore;
+    })
+    .slice(0, 4);
 
   const builderV2Count = rows.filter((row) => row.payload?.builderV2 === true).length;
   const readyImageCount = items.filter((item) => item.imageUrl).length;
@@ -110,11 +182,11 @@ export default async function CommunityPage() {
                 Community
               </div>
               <h1 className="mt-4 text-3xl font-semibold tracking-tight md:text-5xl">
-                Shared by real users, built for discovery
+                Discover the public side of Lovora
               </h1>
               <p className="mt-3 max-w-3xl text-sm leading-7 text-white/60 md:text-base">
-                This is the public side of custom creation. Users choose what to
-                share, and the strongest character cards rise to the top.
+                Public character cards, live creator attribution, and early discovery signals now
+                sit in one editorial browse flow.
               </p>
 
               <div className="mt-5 flex flex-wrap gap-3 text-xs uppercase tracking-[0.18em] text-white/45">
@@ -128,16 +200,20 @@ export default async function CommunityPage() {
                   {readyImageCount} with ready avatars
                 </span>
               </div>
+              <p className="mt-4 max-w-2xl text-sm leading-7 text-white/55">
+                Featured cards are hand-promoted by Lovora admin curation and then ordered by
+                public momentum from likes, favorites, and chat opens.
+              </p>
             </div>
 
             <div className="rounded-[28px] border border-white/10 bg-black/20 p-6 backdrop-blur">
               <div className="text-[11px] uppercase tracking-[0.22em] text-cyan-200/75">
-                How this page works
+                Discovery loop
               </div>
               <div className="mt-4 space-y-3 text-sm leading-7 text-white/68">
-                <p>Characters appear here only when users make them public.</p>
-                <p>You can open the public card first, then decide which ones feel worth chatting with.</p>
-                <p>Ready-made site characters stay separate, so discovery stays clean.</p>
+                <p>Favorite cards you want to keep close.</p>
+                <p>Track creator momentum through likes, follows, and featured slots.</p>
+                <p>Open a public card first, then move into chat only when the atmosphere feels right.</p>
               </div>
 
               <div className="mt-6 flex flex-wrap gap-3">
@@ -145,7 +221,7 @@ export default async function CommunityPage() {
                   href="/characters"
                   className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
                 >
-                  Characters
+                  Professional
                 </Link>
                 <Link
                   href="/my-characters"
@@ -158,13 +234,83 @@ export default async function CommunityPage() {
           </div>
         </div>
 
-        <CharacterListGrid
-          items={items}
-          emptyTitle="No community characters yet"
-          emptyDescription="When users make their characters public, they will appear here."
-          ctaLabel="Open Card"
-          hrefBase="/community"
-        />
+        {featuredCreators.length > 0 ? (
+          <section className="mb-10">
+            <div className="mb-5 flex items-end justify-between gap-4">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.26em] text-cyan-200/75">
+                  Featured creators
+                </p>
+                <h2 className="mt-3 text-2xl font-semibold tracking-tight text-white md:text-3xl">
+                  People shaping the public catalog
+                </h2>
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              {featuredCreators.map((creator) => (
+                <Link
+                  key={creator.userId}
+                  href={getCreatorProfileHref(creator.userId)}
+                  className="rounded-[28px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.03))] p-5 transition hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-[0_20px_60px_rgba(0,0,0,0.24)]"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-[18px] border border-white/10 bg-black/25 text-lg font-semibold text-white/85">
+                      {creator.displayName.slice(0, 1)}
+                    </div>
+                    <div>
+                      <div className="text-base font-semibold text-white">{creator.displayName}</div>
+                      <div className="text-xs uppercase tracking-[0.18em] text-white/42">
+                        Creator profile
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 grid grid-cols-2 gap-3 text-sm">
+                    <div className="rounded-[18px] border border-white/10 bg-black/20 px-3 py-3">
+                      <div className="text-[10px] uppercase tracking-[0.18em] text-white/40">Published</div>
+                      <div className="mt-2 text-white/82">{creator.publishedCharacters}</div>
+                    </div>
+                    <div className="rounded-[18px] border border-white/10 bg-black/20 px-3 py-3">
+                      <div className="text-[10px] uppercase tracking-[0.18em] text-white/40">Followers</div>
+                      <div className="mt-2 text-white/82">{creator.followerCount}</div>
+                    </div>
+                    <div className="rounded-[18px] border border-white/10 bg-black/20 px-3 py-3">
+                      <div className="text-[10px] uppercase tracking-[0.18em] text-white/40">Favorites</div>
+                      <div className="mt-2 text-white/82">{creator.totalFavorites}</div>
+                    </div>
+                    <div className="rounded-[18px] border border-white/10 bg-black/20 px-3 py-3">
+                      <div className="text-[10px] uppercase tracking-[0.18em] text-white/40">Likes</div>
+                      <div className="mt-2 text-white/82">{creator.totalLikes}</div>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {featuredItems.length > 0 ? (
+          <section className="mb-10">
+            <div className="mb-5 flex items-end justify-between gap-4">
+              <div>
+                <div className="text-[11px] uppercase tracking-[0.22em] text-fuchsia-200/75">
+                  Featured
+                </div>
+                <h2 className="mt-3 text-2xl font-semibold text-white">
+                  Community highlights
+                </h2>
+                <p className="mt-2 max-w-2xl text-sm leading-7 text-white/58">
+                  These cards sit above the main feed because they passed both editorial curation
+                  and live community traction.
+                </p>
+              </div>
+            </div>
+            <CommunityBrowser items={featuredItems} />
+          </section>
+        ) : null}
+
+        <CommunityBrowser items={regularItems} />
       </div>
     </main>
   );

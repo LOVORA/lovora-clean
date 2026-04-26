@@ -12,6 +12,7 @@ type CommunityCharacterEditorProps = {
     description: string;
     payload: Record<string, unknown> | null;
     adminVisibility: {
+      showInProfessionalList: boolean;
       showInCommunityList: boolean;
       chatEnabled: boolean;
       showInChatsSidebar: boolean;
@@ -52,6 +53,12 @@ export default function CommunityCharacterEditor({
   const [publicTeaser, setPublicTeaser] = useState(
     typeof payload.publicTeaser === "string" ? payload.publicTeaser : "",
   );
+  const [adminFeatured, setAdminFeatured] = useState(
+    payload.adminFeatured === true,
+  );
+  const [showInProfessionalList, setShowInProfessionalList] = useState(
+    character.adminVisibility.showInProfessionalList,
+  );
   const [showInCommunityList, setShowInCommunityList] = useState(
     character.adminVisibility.showInCommunityList,
   );
@@ -66,6 +73,18 @@ export default function CommunityCharacterEditor({
   );
   const [isSaving, setIsSaving] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>(null);
+
+  function handleProfessionalToggle(next: boolean) {
+    setShowInProfessionalList(next);
+    if (next) {
+      setVisibility("public");
+      setShowInCommunityList(false);
+    }
+  }
+
+  function handleCommunityToggle(next: boolean) {
+    setShowInCommunityList(next);
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -90,6 +109,8 @@ export default function CommunityCharacterEditor({
             publicShareId,
             publicTagline,
             publicTeaser,
+            adminFeatured,
+            showInProfessionalList,
             showInCommunityList,
             chatEnabled,
             showInChatsSidebar,
@@ -220,9 +241,14 @@ export default function CommunityCharacterEditor({
       <div className="grid gap-3 md:grid-cols-2">
         {[
           {
+            label: "Show in Professional list",
+            checked: showInProfessionalList,
+            onChange: handleProfessionalToggle,
+          },
+          {
             label: "Show in Community list",
             checked: showInCommunityList,
-            onChange: setShowInCommunityList,
+            onChange: handleCommunityToggle,
           },
           {
             label: "Chat enabled",
@@ -239,6 +265,11 @@ export default function CommunityCharacterEditor({
             checked: showInPhotoStudio,
             onChange: setShowInPhotoStudio,
           },
+          {
+            label: "Featured in Community",
+            checked: adminFeatured,
+            onChange: setAdminFeatured,
+          },
         ].map((item) => (
           <label
             key={item.label}
@@ -254,6 +285,12 @@ export default function CommunityCharacterEditor({
           </label>
         ))}
       </div>
+
+      {showInProfessionalList ? (
+        <div className="rounded-2xl border border-fuchsia-400/20 bg-fuchsia-400/10 px-4 py-3 text-sm text-fuchsia-100">
+          Professional characters are kept out of the Community feed automatically.
+        </div>
+      ) : null}
 
       {saveState ? (
         <div

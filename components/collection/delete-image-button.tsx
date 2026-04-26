@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useToast } from "@/components/ui/toast-provider";
+import { fetchJson, getFriendlyNetworkErrorMessage } from "@/lib/api-client";
 
 export function DeleteImageButton({
   imageId,
@@ -12,6 +14,7 @@ export function DeleteImageButton({
 }) {
   const router = useRouter();
   const [isDeleting, setIsDeleting] = useState(false);
+  const { pushToast } = useToast();
 
   return (
     <button
@@ -20,24 +23,20 @@ export function DeleteImageButton({
         if (isDeleting) return;
         setIsDeleting(true);
         try {
-          const response = await fetch("/api/image/delete", {
+          await fetchJson<{ ok: true }>("/api/image/delete", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
             },
             body: JSON.stringify({ imageId, characterId }),
           });
-          const payload = (await response.json().catch(() => null)) as
-            | { ok?: boolean; error?: string }
-            | null;
-          if (!response.ok || !payload?.ok) {
-            throw new Error(payload?.error || "Could not delete image.");
-          }
+          pushToast({ tone: "success", message: "Image deleted." });
           router.refresh();
         } catch (error) {
-          window.alert(
-            error instanceof Error ? error.message : "Could not delete image.",
-          );
+          pushToast({
+            tone: "error",
+            message: getFriendlyNetworkErrorMessage(error),
+          });
         } finally {
           setIsDeleting(false);
         }

@@ -8,7 +8,6 @@ import {
   getProfileDisplayName,
   getUserRecognitionMemory,
 } from "@/lib/user-recognition";
-import { generateScenarioOpeningPack } from "@/lib/chat/scenario-generation";
 import { resolveAccessibleCustomCharacterById } from "@/lib/server/custom-character-ownership";
 
 function clean(value?: string | null) {
@@ -27,13 +26,6 @@ function toRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
-}
-
-function toStringArray(value: unknown) {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((item) => (typeof item === "string" ? clean(item) : ""))
-    .filter(Boolean);
 }
 
 export async function POST(request: Request) {
@@ -147,88 +139,12 @@ export async function POST(request: Request) {
     });
     const payload = toRecord(characterRow.payload);
     const storedOpeningPack = toRecord(payload.grokScenarioPack);
-    let baseGreeting =
+    const baseGreeting =
       typeof storedOpeningPack.greeting === "string"
         ? clean(storedOpeningPack.greeting)
         : typeof characterRow.greeting === "string"
           ? clean(characterRow.greeting)
           : "";
-
-    if (!baseGreeting) {
-      const scenario = toRecord(characterRow.scenario);
-      const metadata = toRecord(payload.metadata);
-      const sceneProfile = toRecord(metadata.sceneProfile);
-      const identity = toRecord(payload.identity);
-      const customNotes = toRecord(payload.customNotes);
-      const openRouterApiKey = process.env.OPENROUTER_API_KEY?.trim();
-
-      if (openRouterApiKey) {
-        try {
-          const generatedOpening = await generateScenarioOpeningPack({
-            apiKey: openRouterApiKey,
-            characterName: clean(characterRow.name),
-            archetype:
-              typeof characterRow.archetype === "string" ? characterRow.archetype : "",
-            description:
-              typeof characterRow.description === "string" ? characterRow.description : "",
-            backstory:
-              typeof characterRow.backstory === "string" ? characterRow.backstory : "",
-            setting:
-              typeof scenario.setting === "string"
-                ? scenario.setting
-                : typeof sceneProfile.setting === "string"
-                  ? sceneProfile.setting
-                  : "",
-            relationshipToUser:
-              typeof scenario.relationshipToUser === "string"
-                ? scenario.relationshipToUser
-                : "",
-            sceneGoal:
-              typeof scenario.sceneGoal === "string" ? scenario.sceneGoal : "",
-            tone: typeof scenario.tone === "string" ? scenario.tone : "",
-            openingState:
-              typeof scenario.openingState === "string" ? scenario.openingState : "",
-            customScenario:
-              typeof payload.customScenario === "string" ? payload.customScenario : "",
-            userRole:
-              typeof customNotes["User role"] === "string"
-                ? clean(customNotes["User role"] as string)
-                : "",
-            tags: Array.isArray(characterRow.tags)
-              ? characterRow.tags.filter(
-                  (tag): tag is string => typeof tag === "string" && clean(tag).length > 0,
-                )
-              : [],
-            identityHints: [
-              typeof identity.age === "string" ? identity.age : "",
-              typeof identity.region === "string" ? identity.region : "",
-              typeof identity.genderPresentation === "string"
-                ? identity.genderPresentation
-                : "",
-            ],
-            recognitionHints: [
-              typeof scenario.relationshipToUser === "string"
-                ? scenario.relationshipToUser
-                : "",
-              typeof customNotes["Relationship dynamic"] === "string"
-                ? clean(customNotes["Relationship dynamic"] as string)
-                : "",
-            ],
-            visualHints: toStringArray(toRecord(toRecord(payload.metadata).visualProfile).highlights),
-            existingGreeting:
-              typeof characterRow.greeting === "string" ? characterRow.greeting : "",
-            existingPreviewMessage:
-              typeof characterRow.preview_message === "string"
-                ? characterRow.preview_message
-                : "",
-          });
-          baseGreeting = generatedOpening.greeting;
-        } catch {
-          baseGreeting =
-            typeof characterRow.greeting === "string" ? clean(characterRow.greeting) : "";
-        }
-      }
-    }
 
     const nextGreeting = buildRecognitionAwareGreeting({
       baseGreeting,

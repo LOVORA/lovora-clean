@@ -1,17 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-
-type AuthUser = {
-  id: string;
-  email?: string;
-} | null;
-
-type MeResponse = {
-  ok: boolean;
-  user: AuthUser;
-};
+import { useMemo, useState } from "react";
+import { useAccountSession } from "@/components/auth/use-account-session";
+import { useToast } from "@/components/ui/toast-provider";
 
 function clearLegacyLovoraLocalData() {
   if (typeof window === "undefined") return;
@@ -30,43 +22,26 @@ function clearLegacyLovoraLocalData() {
 }
 
 export default function AuthStatus() {
-  const [user, setUser] = useState<AuthUser>(null);
-  const [loading, setLoading] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const { pushToast } = useToast();
+  const { loading, user, currentPlan, tokenBalance, tokensThisMonth, nextResetAt } = useAccountSession();
 
-  useEffect(() => {
-    let active = true;
+  const tokenMeta = useMemo(() => {
+    const resetLabel = nextResetAt
+      ? new Date(nextResetAt).toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+        })
+      : null;
 
-    async function loadUser() {
-      try {
-        const response = await fetch("/api/auth/me", {
-          method: "GET",
-          cache: "no-store",
-        });
-
-        const payload = (await response.json().catch(() => null)) as
-          | MeResponse
-          | null;
-
-        if (!active) return;
-
-        setUser(payload?.user ?? null);
-      } catch {
-        if (!active) return;
-        setUser(null);
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    }
-
-    loadUser();
-
-    return () => {
-      active = false;
+    return {
+      label: `${tokenBalance} tokens`,
+      helper:
+        typeof tokensThisMonth === "number" && tokensThisMonth > 0
+          ? `${currentPlan ?? "plan"} allowance ${tokensThisMonth}${resetLabel ? ` • resets ${resetLabel}` : ""}`
+          : "Free plan • 0 monthly allowance",
     };
-  }, []);
+  }, [currentPlan, nextResetAt, tokenBalance, tokensThisMonth]);
 
   async function handleLogout() {
     if (isLoggingOut) return;
@@ -80,6 +55,11 @@ export default function AuthStatus() {
 
       clearLegacyLovoraLocalData();
       window.location.href = "/";
+    } catch {
+      pushToast({
+        tone: "error",
+        message: "Could not log out right now. Please try again.",
+      });
     } finally {
       setIsLoggingOut(false);
     }
@@ -114,6 +94,15 @@ export default function AuthStatus() {
 
   return (
     <div className="flex items-center gap-2">
+      <div
+        title={tokenMeta.helper}
+        className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-xs font-semibold text-emerald-100"
+      >
+        <div>{tokenMeta.label}</div>
+        <div className="hidden text-[10px] font-medium text-emerald-100/75 xl:block">
+          {tokenMeta.helper}
+        </div>
+      </div>
       <Link
         href="/my-profile"
         className="max-w-[220px] truncate rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"

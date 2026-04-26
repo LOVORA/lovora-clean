@@ -41,6 +41,9 @@ export type RequestImageGenerationArgs = {
   qualityTier?: ImageQualityTier;
   referenceStrategy?: ImageReferenceStrategy;
   previewOnly?: boolean;
+  persistPreviewSelection?: boolean;
+  consumeTokens?: boolean;
+  tokenChargeType?: "character_preview_reroll" | "studio_generate" | "photo_reroll";
 };
 
 export type RequestImageGenerationResult = {
@@ -61,6 +64,7 @@ export type RequestImageGenerationResult = {
   blockedRequestReason?: string | null;
   safeAlternatives?: string[];
   errorMessage?: string | null;
+  errorCode?: string | null;
 };
 
 function ensureSafety(input: CharacterImageSafetyInput) {
@@ -166,6 +170,9 @@ export async function requestImageGeneration(
         }
       : {}),
     ...(args.previewOnly ? { previewOnly: true } : {}),
+    ...(args.persistPreviewSelection ? { persistPreviewSelection: true } : {}),
+    ...(args.consumeTokens === true ? { consumeTokens: true } : {}),
+    ...(args.tokenChargeType ? { tokenChargeType: args.tokenChargeType } : {}),
     ...(args.userId ? { userId: args.userId } : {}),
   };
 
@@ -174,6 +181,7 @@ export async function requestImageGeneration(
     headers: {
       "Content-Type": "application/json",
     },
+    credentials: "include",
     body: JSON.stringify(requestBody),
   });
 
@@ -199,6 +207,7 @@ export async function requestImageGeneration(
       ok: false,
       blockedRequestReason: errorPayload?.blockedRequestReason ?? null,
       safeAlternatives: errorPayload?.safeAlternatives ?? [],
+      errorCode: errorPayload?.errorCode ?? null,
       errorMessage:
         errorPayload?.errorMessage ||
         errorPayload?.error ||
@@ -229,5 +238,6 @@ export async function requestImageGeneration(
     previewMode: payload.previewMode ?? false,
     blockedRequestReason: null,
     safeAlternatives: [],
+    errorCode: null,
   };
 }

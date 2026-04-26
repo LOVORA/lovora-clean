@@ -8,6 +8,8 @@ type AvatarPreviewSectionProps = {
   avatarStatusLabel: string;
   canGenerateAvatar: boolean;
   generatedAvatarUrl: string | null;
+  generateButtonLabel: string;
+  supportCopy: string;
   onGenerateAvatar: () => void;
 };
 
@@ -18,6 +20,8 @@ export function AvatarPreviewSection({
   avatarStatusLabel,
   canGenerateAvatar,
   generatedAvatarUrl,
+  generateButtonLabel,
+  supportCopy,
   onGenerateAvatar,
 }: AvatarPreviewSectionProps) {
   return (
@@ -40,7 +44,7 @@ export function AvatarPreviewSection({
             disabled={avatarGenerating || !canGenerateAvatar}
             className="rounded-full bg-white px-5 py-3 text-sm font-medium text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
           >
-            {avatarGenerating ? "Generating image..." : "Generate image"}
+            {avatarGenerating ? "Generating image..." : generateButtonLabel}
           </button>
         </div>
 
@@ -53,6 +57,9 @@ export function AvatarPreviewSection({
           This image flow is only for original adult fictional characters.
           Real people, public figures, franchise characters, anime-style mimic
           requests, minors, and unsafe scenarios are blocked automatically.
+        </div>
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/60">
+          {supportCopy}
         </div>
 
         {avatarResultMessage ? (

@@ -2,6 +2,9 @@
 
 import { useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { useToast } from "@/components/ui/toast-provider";
+import { notifyAccountSessionRefresh } from "@/lib/account-session-events";
+import { CREATE_CHARACTER_TOKEN_COST } from "@/lib/token-balance";
 import {
   finalizeMyCustomCharacterCreation,
   type CharacterDraftInput,
@@ -16,6 +19,8 @@ type UseCreateCharacterSubmitArgs = {
   generatedAvatarUrl: string | null;
   lastAvatarPromptInput: CharacterImagePromptInput | null;
   saving: boolean;
+  canAffordCharacterCreate: boolean;
+  createCharacterCost?: number;
   setActiveStep: (step: StudioStep) => void;
   setBanner: (banner: BannerState) => void;
   setSaving: (value: boolean) => void;
@@ -54,16 +59,26 @@ export function useCreateCharacterSubmit({
   generatedAvatarUrl,
   lastAvatarPromptInput,
   saving,
+  canAffordCharacterCreate,
+  createCharacterCost = CREATE_CHARACTER_TOKEN_COST,
   setActiveStep,
   setBanner,
   setSaving,
 }: UseCreateCharacterSubmitArgs) {
   const router = useRouter();
+  const { pushToast } = useToast();
 
   const handleSubmit = useCallback(
     async (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       if (saving) return;
+      if (!canAffordCharacterCreate) {
+        setBanner({
+          type: "error",
+          message: `You need ${createCharacterCost} tokens to create a character.`,
+        });
+        return;
+      }
 
       const validation = validateForm(form);
       if (validation) {
@@ -87,9 +102,21 @@ export function useCreateCharacterSubmit({
 
         setBanner({
           type: "success",
-          message: `"${created.name}" created successfully.`,
+          message:
+            form.visibility === "public"
+              ? `"${created.name}" created successfully and is now live in Community.`
+              : `"${created.name}" created successfully.`,
         });
-        router.push(`/chat/custom/${created.slug}`);
+        pushToast({
+          tone: "success",
+          message:
+            form.visibility === "public"
+              ? "Character is now live in Community."
+              : "Character created successfully.",
+        });
+        notifyAccountSessionRefresh();
+        const nextSlug = typeof created.slug === "string" ? created.slug.trim() : "";
+        router.push(nextSlug ? `/chat/custom/${nextSlug}` : "/my-characters");
         router.refresh();
       } catch (error) {
         const message =
@@ -114,6 +141,9 @@ export function useCreateCharacterSubmit({
       router,
       saving,
       setActiveStep,
+      canAffordCharacterCreate,
+      createCharacterCost,
+      pushToast,
       setBanner,
       setSaving,
     ],

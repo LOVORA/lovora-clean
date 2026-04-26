@@ -166,7 +166,10 @@ export async function GET() {
       publicSamples: (publicSamples ?? [])
         .filter((item) => {
           const visibility = getCustomCharacterVisibility(item.payload);
-          return visibility.showInCommunityList && visibility.showInChatsSidebar;
+          return (
+            (visibility.showInCommunityList || visibility.showInProfessionalList) &&
+            visibility.showInChatsSidebar
+          );
         })
         .map((item) => ({
           id: item.id,
